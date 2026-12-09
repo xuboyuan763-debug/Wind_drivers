@@ -114,7 +114,7 @@ insmod wind.ko transport=0           # 只解析符号，用于排查
 | 内存 | `OP_READ_MEM(0x03)` `OP_WRITE_MEM(0x04)` `OP_READ_BATCH(0x05)` `OP_WRITE_BATCH(0x06)` `OP_SET_MODE(0x07)` `OP_MODULE_BASE(0x08)` `OP_STATS(0x33)` |
 | 隐藏 | `OP_HIDE_FILE(0x09)` `OP_HIDE_PROCESS(0x0A)` `OP_UNHIDE_ALL(0x0B)` |
 | KGSL | `OP_KGSL_HIDE(0x0E)` `OP_KGSL_HOOK(0x0F)` |
-| 陀螺仪 | `OP_GYRO_INSTALL(0x10)` `OP_GYRO_REMOVE(0x11)` `OP_GYRO_SET(0x12)` `OP_GYRO_ENABLE(0x13)` `OP_GYRO_STOP(0x2C)` `OP_GYRO_RESUME(0x2D)` |
+| 陀螺仪（uprobe） | `OP_KSGYRO_SETUP(0x73)` `OP_KSGYRO_MOTION(0x74)` `OP_KSGYRO_GET(0x75)` `OP_KSGYRO_DISABLE(0x76)` |
 | 克隆页断点 | `OP_CLONEBP_SET(0x40)` `OP_CLONEBP_REMOVE(0x41)` `OP_CLONEBP_GET_CONFIG(0x42)` `OP_CLONEBP_GET_RECORDS(0x43)` `OP_CLONEBP_SET_RECORD(0x44)` `OP_CLONEBP_CLEAR_RECORDS(0x45)` `OP_CLONEBP_REFRESH(0x46)` `OP_CLONEBP_TIMING(0x47)` |
 | ACE 伪装 | `OP_ACE_SET(0x50)` `OP_ACE_QUERY(0x51)` |
 | 页 hook | `OP_PAGE_HOOK(0x57)` `OP_HOOK_VIEW(0x58)` `OP_PAGEHOOK_STAT(0x59)` |
@@ -138,8 +138,11 @@ insmod wind.ko transport=0           # 只解析符号，用于排查
 - `HIDE_PROCESS`：按 PID 隐藏进程目录项。
 - 三符号注册（`__arm64_sys_getdents64` / `ksys_getdents64` / `__se_sys_getdents64`），谁触发谁工作。
 
-### 陀螺仪（执行断点 → WRP 稳态）
-- 先执行断点定位事件缓冲地址，再转 WRP 写观察点做 X/Y 改写。
+### 陀螺仪（libsensorservice uprobe）
+- 在 `libsensorservice.so` 的 `onSensorEvent` 返回到用户态的位置挂 uprobe，
+  直接把 SensorEvent 里的 X/Y 角速度改掉，不碰断点/寄存器。
+- `SETUP` 传 `convert_offset`（SensorEvent 数据偏移）和 `sensor_api`（0=AIDL 1=HIDL）；
+  `MOTION` 传要叠加的 X/Y（float 位模式）；`GET` 读命中状态；`DISABLE` 摘钩子。
 
 ### 克隆页断点 / 页 hook
 - CLONEBP：复制物理页做影子页，取指命中即 BRK 拦截改写寄存器。
@@ -237,7 +240,7 @@ Wind_drivers/
 │   ├── memory.c            内存读写、页表翻译、页映射
 │   ├── process.c           模块基址
 │   ├── hide.c              文件/进程隐藏（getdents64 三符号）
-│   ├── gyro.c / gyro_sock.c 陀螺仪
+│   ├── ks_gyro.c           陀螺仪（libsensorservice uprobe）
 │   ├── kgsl.c              GPU kgsl hook
 │   ├── ace.c               ACE 反检测伪装
 │   ├── clonebp.c           克隆页断点

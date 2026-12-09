@@ -18,7 +18,6 @@
 #include "memory.h"
 #include "process.h"
 #include "kgsl.h"
-#include "gyro.h"
 #include "sym.h"
 #include "nlcomm.h"
 #include "paras.h"
@@ -227,28 +226,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return kgsl_hide_pid((pid_t)arg);
 	case OP_KGSL_HOOK:
 		return kgsl_hook_install();
-	case OP_GYRO_INSTALL:
-		if (!windcfg_gyro_on())
-			return -EOPNOTSUPP;
-		return gyro_install((pid_t)arg);
-	case OP_GYRO_REMOVE:
-		gyro_remove();
-		return 0;
-	case OP_GYRO_SET:
-	{
-		GYRO_REQUEST gr;
-		if (copy_from_user(&gr, (void __user *)arg, sizeof(gr)) != 0)
-			return -EFAULT;
-		gyro_set_velocity(gr.rx, gr.ry, gr.rz);
-		return 0;
-	}
-	case OP_GYRO_ENABLE:
-		gyro_set_enabled((bool)arg);
-		return 0;
-	case OP_GYRO_STOP:
-		return gyro_stop();
-	case OP_GYRO_RESUME:
-		return gyro_resume();
 	case OP_CLONEBP_SET:
 		return clonebp_set_pid((uint32_t)0, (const void __user *)arg);
 	case OP_CLONEBP_REMOVE:
@@ -428,6 +405,14 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return ks_api_touch_status((void __user *)arg);
 	case OP_TOUCH_V2:
 		return ks_api_touch_v2((void __user *)arg);
+	case OP_KSGYRO_SETUP:
+		return ks_api_ksgyro_setup((void __user *)arg);
+	case OP_KSGYRO_MOTION:
+		return ks_api_ksgyro_motion((void __user *)arg);
+	case OP_KSGYRO_GET:
+		return ks_api_ksgyro_get((void __user *)arg);
+	case OP_KSGYRO_DISABLE:
+		return ks_api_ksgyro_disable();
 	case OP_UDP_INIT:
 		return ks_api_udp_init((void __user *)arg);
 	case OP_UDP_READ:
@@ -544,9 +529,6 @@ static void __exit driver_unload(void)
 	pagehook_module_exit();
 	clonebp_module_exit();
 	printk("[+] wind: -clonebp\n");
-	printk("[+] wind driver_unload");
-	gyro_remove();
-	printk("[+] wind: -gyro\n");
 	kgsl_hook_remove();
 	printk("[+] wind: -kgsl\n");
 	printk("[+] wind: wait rcu\n");

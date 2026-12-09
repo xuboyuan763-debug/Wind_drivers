@@ -335,10 +335,10 @@ static bool aead_decrypt(const u8 key[32], const u8 nonce[12],
 #define OP_WRITE_BATCH    (WIND_OP_BASE + 0x06)
 #define OP_SET_MODE       (WIND_OP_BASE + 0x07)
 #define OP_MODULE_BASE    (WIND_OP_BASE + 0x08)
-#define OP_GYRO_SET       (WIND_OP_BASE + 0x12)
-#define OP_GYRO_ENABLE    (WIND_OP_BASE + 0x13)
-#define OP_GYRO_STOP      (WIND_OP_BASE + 0x2C)
-#define OP_GYRO_RESUME    (WIND_OP_BASE + 0x2D)
+#define OP_KSGYRO_SETUP   (WIND_OP_BASE + 0x73)
+#define OP_KSGYRO_MOTION  (WIND_OP_BASE + 0x74)
+#define OP_KSGYRO_GET     (WIND_OP_BASE + 0x75)
+#define OP_KSGYRO_DISABLE (WIND_OP_BASE + 0x76)
 #define OP_STATS          (WIND_OP_BASE + 0x33)
 #define OP_CLONEBP_SET    (WIND_OP_BASE + 0x40)
 #define OP_CLONEBP_REMOVE (WIND_OP_BASE + 0x41)
@@ -364,7 +364,13 @@ typedef struct { u64 addr; size_t size; void *buffer; } BATCH_ITEM;
 typedef struct { u32 count; u32 reserved; } BATCH_HEAD;
 typedef struct { i32 pid; char *name; u64 base; } MODULE_BASE;
 typedef struct { u32 mode; } MODE_REQUEST;
-typedef struct { u32 rx, ry, rz; } GYRO_REQUEST;
+typedef struct { u32 version; u32 convert_offset; u32 sensor_api; u32 result; } KS_GYRO_SETUP;
+typedef struct { u32 x; u32 y; u32 enabled; u32 result; } KS_GYRO_MOTION;
+typedef struct { u8 registered; u8 motion_enabled; u16 sensor_api; u32 convert_offset;
+                 u32 raw_x_bits; u32 raw_y_bits; u64 captured_events; u32 result; u32 reserved; } KS_GYRO_STATE;
+#define KS_GYRO_ABI_VERSION 1
+#define KS_GYRO_API_AIDL    0
+#define KS_GYRO_API_HIDL    1
 typedef struct { i32 pid; u32 action; u64 address; u64 patch_buffer; u32 patch_size; u32 flags; } PAGE_HOOK_REQUEST;
 typedef struct { i32 pid; u32 view; u64 address; } HOOK_VIEW_REQUEST;
 
@@ -582,26 +588,48 @@ static long dispatch(u32 op, const u8 *in, u32 inlen, u8 *out, u32 *outlen)
 		return r;
 	}
 
-	case OP_GYRO_SET: {
-		GYRO_REQUEST gr;
+	case OP_KSGYRO_SETUP: {
+		KS_GYRO_SETUP gs;
+		long r;
 		if (inlen < 12) return -EINVAL;
-		gr.rx = ld32(in); gr.ry = ld32(in + 4); gr.rz = ld32(in + 8);
-		*outlen = 0;
-		return nl_xfer(OP_GYRO_SET, (u64)(uintptr_t)&gr);
+		memset(&gs, 0, sizeof(gs));
+		gs.version = ld32(in);
+		gs.convert_offset = ld32(in + 4);
+		gs.sensor_api = ld32(in + 8);
+		r = nl_xfer(OP_KSGYRO_SETUP, (u64)(uintptr_t)&gs);
+		if (r != 0) { *outlen = 0; return r; }
+		st32(out, gs.result);
+		*outlen = 4;
+		return 0;
 	}
 
-	case OP_GYRO_ENABLE: {
-		if (inlen < 4) return -EINVAL;
-		return nl_xfer(OP_GYRO_ENABLE, (u64)ld32(in));
+	case OP_KSGYRO_MOTION: {
+		KS_GYRO_MOTION gm;
+		long r;
+		if (inlen < 12) return -EINVAL;
+		memset(&gm, 0, sizeof(gm));
+		gm.x = ld32(in); gm.y = ld32(in + 4); gm.enabled = ld32(in + 8);
+		r = nl_xfer(OP_KSGYRO_MOTION, (u64)(uintptr_t)&gm);
+		if (r != 0) { *outlen = 0; return r; }
+		st32(out, gm.result);
+		*outlen = 4;
+		return 0;
 	}
 
-	case OP_GYRO_STOP:
-		*outlen = 0;
-		return nl_xfer(OP_GYRO_STOP, 0);
+	case OP_KSGYRO_GET: {
+		KS_GYRO_STATE st;
+		long r;
+		memset(&st, 0, sizeof(st));
+		r = nl_xfer(OP_KSGYRO_GET, (u64)(uintptr_t)&st);
+		if (r != 0) { *outlen = 0; return r; }
+		memcpy(out, &st, sizeof(st));
+		*outlen = sizeof(st);
+		return 0;
+	}
 
-	case OP_GYRO_RESUME:
+	case OP_KSGYRO_DISABLE:
 		*outlen = 0;
-		return nl_xfer(OP_GYRO_RESUME, 0);
+		return nl_xfer(OP_KSGYRO_DISABLE, 0);
 
 	case OP_PAGE_HOOK: {
 		PAGE_HOOK_REQUEST r;
@@ -1057,25 +1085,49 @@ static int client_cmd(const char *host, int port, int argc, char **argv)
 				(unsigned long long)st.switch_cnt);
 		} else printf("\n");
 	}
-	else if (!strcmp(cmd, "gyro_set")) {
+	else if (!strcmp(cmd, "gyro_setup")) {
 		u8 p[12];
-		if (argc < 4) { fprintf(stderr, "gyro_set <x> <y> <z>  (float 位模式或 0)\n"); close(fd); return 1; }
+		if (argc < 2) { fprintf(stderr, "gyro_setup <offset> [aidl|hidl]\n"); close(fd); return 1; }
+		st32(p, KS_GYRO_ABI_VERSION);
+		st32(p + 4, (u32)strtoul(argv[1], NULL, 0));
+		st32(p + 8, (argc > 2 && !strcmp(argv[2], "hidl")) ? KS_GYRO_API_HIDL
+							   : KS_GYRO_API_AIDL);
+		r = call1(fd, &rx, &tx, OP_KSGYRO_SETUP, p, 12, out, &outlen);
+		printf("gyro_setup rc=%ld result=%d\n", r,
+		       (r == 0 && outlen >= 4) ? (int)ld32(out) : -1);
+	}
+	else if (!strcmp(cmd, "gyro_motion")) {
+		u8 p[12];
+		if (argc < 3) { fprintf(stderr, "gyro_motion <x> <y> [enable]\n"); close(fd); return 1; }
 		st32(p, (u32)strtoul(argv[1], NULL, 0));
 		st32(p + 4, (u32)strtoul(argv[2], NULL, 0));
-		st32(p + 8, (u32)strtoul(argv[3], NULL, 0));
-		r = call1(fd, &rx, &tx, OP_GYRO_SET, p, 12, out, &outlen);
-		printf("gyro_set rc=%ld\n", r);
+		st32(p + 8, (argc > 3) ? (u32)atoi(argv[3]) : 1);
+		r = call1(fd, &rx, &tx, OP_KSGYRO_MOTION, p, 12, out, &outlen);
+		printf("gyro_motion rc=%ld result=%d\n", r,
+		       (r == 0 && outlen >= 4) ? (int)ld32(out) : -1);
 	}
-	else if (!strcmp(cmd, "gyro_enable")) {
-		u8 p[4];
-		if (argc < 2) { fprintf(stderr, "gyro_enable <0|1>\n"); close(fd); return 1; }
-		st32(p, (u32)atoi(argv[1]));
-		r = call1(fd, &rx, &tx, OP_GYRO_ENABLE, p, 4, out, &outlen);
-		printf("gyro_enable rc=%ld\n", r);
+	else if (!strcmp(cmd, "gyro_get")) {
+		KS_GYRO_STATE st;
+		r = call1(fd, &rx, &tx, OP_KSGYRO_GET, NULL, 0, out, &outlen);
+		printf("gyro_get rc=%ld", r);
+		if (r == 0 && outlen >= sizeof(st)) {
+			memcpy(&st, out, sizeof(st));
+			printf(" registered=%u motion=%u api=%u offset=0x%x"
+			       " raw=(0x%x,0x%x) captured=%llu result=%d",
+			       st.registered, st.motion_enabled, st.sensor_api,
+			       st.convert_offset, st.raw_x_bits, st.raw_y_bits,
+			       (unsigned long long)st.captured_events, (int)st.result);
+		}
+		printf("\n");
+	}
+	else if (!strcmp(cmd, "gyro_disable")) {
+		r = call1(fd, &rx, &tx, OP_KSGYRO_DISABLE, NULL, 0, out, &outlen);
+		printf("gyro_disable rc=%ld\n", r);
 	}
 	else {
 		fprintf(stderr, "未知命令: %s\n", cmd);
-		fprintf(stderr, "命令: hello bind unbind read write mode modulebase pagehook pageunhook pagestat gyro_set gyro_enable\n");
+		fprintf(stderr, "命令: hello bind unbind read write mode modulebase pagehook pageunhook pagestat "
+		       "gyro_setup gyro_motion gyro_get gyro_disable\n");
 		close(fd);
 		return 1;
 	}
@@ -1147,7 +1199,7 @@ static void usage(const char *p)
 		"  %s call <host> <port> <keyhex> <cmd> ...      协同设备调用\n"
 		"  %s selftest                                   自测加密向量\n"
 		"\n命令: hello bind unbind read write mode modulebase\n"
-		"      pagehook pageunhook pagestat gyro_set gyro_enable\n"
+		"      pagehook pageunhook pagestat gyro_setup gyro_motion gyro_get gyro_disable\n"
 		"示例:\n"
 		"  serve: %s serve 7200 000102...9f\n"
 		"  call : %s call 192.168.1.10 7200 <key> read 1234 0x7f00000000 16\n"

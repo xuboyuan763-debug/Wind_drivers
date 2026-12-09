@@ -15,6 +15,12 @@ long ks_api_touch(void __user *arg);
 long ks_api_touch_status(void __user *arg);
 long ks_api_touch_v2(void __user *arg);
 
+/* gyro.c（uprobe 版，独立于 wind 自己的 BitTube 方案） */
+long ks_api_ksgyro_setup(void __user *arg);
+long ks_api_ksgyro_motion(void __user *arg);
+long ks_api_ksgyro_get(void __user *arg);
+long ks_api_ksgyro_disable(void);
+
 /* udp_capture.c */
 long ks_api_udp_init(void __user *arg);
 long ks_api_udp_read(void __user *arg);

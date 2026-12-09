@@ -18,12 +18,6 @@ enum OPERATIONS
 	OP_UNHIDE_ALL   = WIND_OP_BASE + 0x0B,
 	OP_KGSL_HIDE    = WIND_OP_BASE + 0x0E,
 	OP_KGSL_HOOK    = WIND_OP_BASE + 0x0F,
-	OP_GYRO_INSTALL = WIND_OP_BASE + 0x10,
-	OP_GYRO_REMOVE  = WIND_OP_BASE + 0x11,
-	OP_GYRO_SET     = WIND_OP_BASE + 0x12,
-	OP_GYRO_ENABLE  = WIND_OP_BASE + 0x13,
-	OP_GYRO_STOP         = WIND_OP_BASE + 0x2C,
-	OP_GYRO_RESUME       = WIND_OP_BASE + 0x2D,
 	OP_STATS              = WIND_OP_BASE + 0x33,
 	OP_CLONEBP_SET          = WIND_OP_BASE + 0x40,
 	OP_CLONEBP_REMOVE       = WIND_OP_BASE + 0x41,
@@ -51,6 +45,10 @@ enum OPERATIONS
 	OP_TOUCH                = WIND_OP_BASE + 0x70,	/* 触摸按下/抬起        */
 	OP_TOUCH_STATUS         = WIND_OP_BASE + 0x71,	/* 触摸状态快照         */
 	OP_TOUCH_V2             = WIND_OP_BASE + 0x72,	/* 触摸 v2（事件缓存池）*/
+	OP_KSGYRO_SETUP         = WIND_OP_BASE + 0x73,	/* uprobe 陀螺仪-安装   */
+	OP_KSGYRO_MOTION        = WIND_OP_BASE + 0x74,	/* uprobe 陀螺仪-注入   */
+	OP_KSGYRO_GET           = WIND_OP_BASE + 0x75,	/* uprobe 陀螺仪-状态   */
+	OP_KSGYRO_DISABLE       = WIND_OP_BASE + 0x76,	/* uprobe 陀螺仪-卸载   */
 	OP_UDP_INIT             = WIND_OP_BASE + 0x77,	/* UDP 抓包-开始        */
 	OP_UDP_READ             = WIND_OP_BASE + 0x78,	/* UDP 抓包-取包        */
 	OP_UDP_STOP             = WIND_OP_BASE + 0x79,	/* UDP 抓包-停止        */
@@ -90,10 +88,7 @@ typedef struct _MODE_REQUEST
 {
 	uint32_t mode;
 } MODE_REQUEST, *PMODE_REQUEST;
-typedef struct _GYRO_REQUEST
-{
-	u32 rx, ry, rz;
-} GYRO_REQUEST, *PGYRO_REQUEST;
+/* gyro（uprobe 版）的请求/状态结构在 ks_abi.h，这里不再重复定义 */
 #define MMAP_PID_SHIFT   32
 #define MMAP_OFF_MASK    0xFFFFFFFFULL
 #define WIND_NL_MAGIC 0x574E4C31u

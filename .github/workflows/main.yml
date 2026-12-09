@@ -489,7 +489,22 @@ jobs:
       - name: Verify kernel source set
         run: |
           missing=0
-          for f in memory.c memory.h comm.h entry.c nlcomm.c sym.c clonebp_6.0.c clonebp.h emo_vm.c emo_vm.h emo_blob.c gyro.c; do
+          # 别写死文件名清单漏掉新文件：直接按 Makefile 的 wind-y 逐个核对
+          OBJS=$(awk '/^wind-y *:/{go=1} go{print; if ($0 !~ /\\[[:space:]]*$/) go=0}' \
+                   kernel/Makefile | sed 's/^wind-y *:*=//' \
+                 | tr ' \t\\' '\n\n\n' | grep -E '\.o$')
+          if [ -z "$OBJS" ]; then
+            echo "::error::Makefile 里读不到 wind-y"
+            exit 1
+          fi
+          for o in $OBJS; do
+            f=${o%.o}
+            if [ ! -f "kernel/$f.c" ]; then
+              echo "::error::wind-y 里的 $o 没有对应源码 kernel/$f.c"
+              missing=1
+            fi
+          done
+          for f in memory.c memory.h comm.h entry.c nlcomm.c sym.c clonebp_6.0.c clonebp.h emo_vm.c emo_vm.h emo_blob.c ks_gyro.c ks_gyro.h ks_abi.h; do
             if [ ! -f "kernel/$f" ]; then
               echo "::error::缺少 kernel/$f"
               missing=1
