@@ -6,6 +6,7 @@
 #include <linux/ptrace.h>
 #include <linux/string.h>
 #include "sym.h"
+#include "compat.h"
 #include "emo_vm.h"
 static void *emo_img_mem;
 static u64 emo_base[64];

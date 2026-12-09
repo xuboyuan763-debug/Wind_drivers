@@ -67,8 +67,11 @@ static inline struct mm_struct *kh_get_task_mm(struct task_struct *task)
 #define kh_regs_set_return_value(regs, v)	((regs)->regs[0] = (unsigned long)(v))
 #endif
 
-/* arm64 thread_struct：5.x 起是 thread.uw.fpsimd_state，4.x 是 thread.fpsimd_state */
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 0, 0))
+/* arm64 thread_struct：
+ *   4.17 起 uw 被拉进 hardened usercopy 白名单 → thread.uw.fpsimd_state
+ *   4.16 及更早                            → thread.fpsimd_state
+ * （分界点是 4.17，不是 5.0；4.19 / 5.4 都是 .uw.fpsimd_state） */
+#if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 17, 0))
 #define kh_fpsimd_state(thread)	((thread).uw.fpsimd_state)
 #else
 #define kh_fpsimd_state(thread)	((thread).fpsimd_state)
