@@ -1,11 +1,3 @@
-/*
- * windlic.c —— 授权校验（编译期注入的授权串 + HMAC 校验 + 到期判断）
- *
- * 为什么日志要自己找 printk：
- *   kernel/Makefile 用 -include windlog.h 把 pr_* / printk 全部编译成空，
- *   授权提示必须能出现在 dmesg/logcat 里，所以这里用 kallsyms 直接取 printk，
- *   绕开 windlog.h 的宏覆盖。
- */
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/types.h>
@@ -16,10 +8,6 @@
 #include "lic_core.h"
 #include "windlic.h"
 
-/*
- * 授权串与密钥由 tools/lic_inject.py 生成到 kernel/wind_lic_key.h。
- * 该文件不入库（避免把签发密钥提交到公开仓库），没有就当未授权。
- */
 #if defined(__has_include)
 # if __has_include("wind_lic_key.h")
 #  include "wind_lic_key.h"
@@ -46,7 +34,6 @@ static bool g_lic_ok;
 static u64  g_lic_next_check;
 static bool g_lic_warned;
 
-/* 直接用内核 printk，绕开 windlog.h 的宏覆盖 */
 static int (*lic_printk)(const char *fmt, ...);
 
 static void lic_raw_printk(const char *s)
@@ -121,7 +108,6 @@ bool wind_lic_ok(void)
 	return READ_ONCE(g_lic_ok);
 }
 
-/* ioctl 入口调用：每 60 秒复核一次，过期立刻失效（不必重载驱动） */
 int wind_lic_tick(void)
 {
 	u64 now = ktime_get_real_seconds();

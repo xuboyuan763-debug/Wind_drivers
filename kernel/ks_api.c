@@ -1,13 +1,3 @@
-/*
- * ks_api.c —— KS(1) 移植模块的统一入口实现
- *
- * 移植清单（全部来自 /root/workspace/KS(1)，只改了 include 与挂载方式）：
- *   ks_touch.c     <- touch.c        内核级触摸注入（evdev read 钩子 + proxy fops）
- *   ks_touch_v2.c  <- touch_v2.c     内核级触摸注入 v2（input_event kprobe 缓存池）
- *   ks_udp.c       <- udp_capture.c  UDP 抓包（kprobe ip_rcv/udp 路径 + 环形缓冲）
- *   ks_gyro.c      <- gyro.c         libsensorservice uprobe 陀螺仪（与 wind 自带方案并存）
- *   uxn.c          <- 新增           UXN(EL0 不可执行) 页级拦截接口
- */
 #define pr_fmt(fmt) KBUILD_MODNAME ": ks-api: " fmt
 
 #include <linux/errno.h>
@@ -82,7 +72,6 @@ int ks_api_init(void)
 
 	uxn_module_init();
 
-	/* uprobe 版陀螺仪：注册失败不影响其它功能，用户态会从 state.result 看到错误 */
 	ret = ks_gyro_init();
 	if (ret)
 		pr_info("ks gyro init: %d (可继续使用 wind 自带 gyro)\n", ret);

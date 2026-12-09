@@ -1,4 +1,3 @@
-/* lic_core.c —— 见 lic_core.h。纯 C，内核/Android/PC 三处共用。 */
 #include "lic_core.h"
 
 #define ROR(x, n) (((x) >> (n)) | ((x) << (32 - (n))))
@@ -61,7 +60,6 @@ static void sha256_update(struct sha256_ctx *c, const lic_u8 *p, unsigned int n)
 	while (n) {
 		unsigned int take = 64 - c->used;
 		if (take > n) take = n;
-		/* 手工拷贝，避免依赖 libc */
 		{
 			unsigned int i;
 			for (i = 0; i < take; i++) c->buf[c->used + i] = p[i];
@@ -120,7 +118,6 @@ void lic_mac(const lic_u8 *payload, const lic_u8 *secret, unsigned int key_len,
 	}
 }
 
-/* base64url 解码；只接受 48 字符 → 36 字节 */
 static int b64u_decode36(const char *s, lic_u8 *out)
 {
 	static const char tbl[] =

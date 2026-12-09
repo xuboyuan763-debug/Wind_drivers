@@ -343,6 +343,14 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def redirect(self, to, cookie=None):
+        # HTTP 头只能是 latin-1；中文一律 percent-encode，别让它抛 UnicodeEncodeError
+        try:
+            to.encode("latin-1")
+        except UnicodeEncodeError:
+            parts = urllib.parse.urlsplit(to)
+            to = urllib.parse.urlunsplit((
+                parts.scheme, parts.netloc, urllib.parse.quote(parts.path),
+                urllib.parse.quote(parts.query, safe="=&"), parts.fragment))
         self.send_response(303)
         self.send_header("Location", to)
         if cookie:
@@ -455,7 +463,7 @@ class Handler(BaseHTTPRequestHandler):
                 fails = STATE["fails"].get(ip, (0, 0))[0] + 1
                 STATE["fails"][ip] = (fails, time.time() + 300 if fails >= 5 else 0)
             audit("login_fail", "ip=%s user=%s" % (ip, f.get("u", "")), who="anon")
-            return self.redirect("/login?m=!账号或密码错误")
+            return self.redirect("/login?m=" + urllib.parse.quote("!账号或密码错误"))
         with STATE["lock"]:
             STATE["fails"].pop(ip, None)
         sid = secrets.token_hex(24)

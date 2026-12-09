@@ -4,7 +4,6 @@ extern bool g_wind_unloading;
 #include <linux/slab.h>
 #include <linux/mm.h>
 #include <linux/sched.h>
-/* 4.9 没有 linux/sched/mm.h（4.11 才拆出去），统一用版本宏兜住 */
 #include <linux/version.h>
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0))
 #include <linux/sched/mm.h>
@@ -78,8 +77,6 @@ struct cb6_page {
 	u64 orig_pte;
 	u64 va;
 	u8  active;
-	/* 页表项所在的页表页: 武装时 pin 一次, 之后改 PTE 全是裸内存写,
-	 * 不缺页、不 ioremap, 所以在缺页处理里也能直接改。 */
 	struct wind_pte_pin pin;
 };
 static struct cb6_slot g_slots[CB6_SLOTS];
@@ -136,8 +133,6 @@ static inline void cb6_stat_inc(int idx)
 static atomic_t g_cb_err_stage = ATOMIC_INIT(CB6_E_NONE);
 static atomic_t g_cb_err_code;
 static atomic64_t g_cb_err_va;
-/* 这个 ko 里 pr_info / pr_err / printk 全被 windlog.h 编译成空, 失败现场
- * 只能从这里掏: /sys/module/wind/parameters/diag 的 clonebp-lasterr 一行。 */
 static void cb6_note_err(int stage, u64 va, int code)
 {
 	atomic_set(&g_cb_err_stage, stage);
@@ -157,17 +152,6 @@ int clonebp_last_error(char *buf, size_t len)
 		     (unsigned long long)atomic64_read(&g_cb_err_va));
 	return n < (int)len ? n : (int)len - 1;
 }
-/*
- * PTE 的操作分两步:
- *  武装时 wind_pte_pin() 把 PTE 所在页表页 vmap 下来记住 (这一步可能睡眠),
- *  之后读写都是对这块映射的裸内存操作 (wind_pte_pin_get / _write),
- *  不缺页、不 ioremap、不拿 mmap_lock —— 所以缺页处理里也能直接改。
- * 顺带避开旧实现的两个坑:
- *  1) 6.5 起 pte_unmap() 在 6.6 直接展开成 rcu_read_unlock(); 旧代码用
- *     pmd_page_vaddr() 算 pte 指针却仍调 pte_unmap(), 每写一次 PTE 多一次
- *     rcu_read_unlock() -> RCU 计数失衡 -> Oops -> 重启。
- *  2) 页表走不到/页不在时旧代码一律 -EFAULT, 现场只看到 ret=-14。
- */
 static struct cb6_page *cb6_find_page(u64 va)
 {
 	u64 base = va & CB6_VA_MASK;
@@ -199,7 +183,7 @@ static void cb6_clear_monitors(void)
 	cb6_clear_pages();
 	g_tlbp_stopping = 0;
 	spin_unlock_irqrestore(&g_tlbp_lock, flags);
-	cb6_unpin_all();		/* vunmap 会睡, 锁外做 */
+	cb6_unpin_all();
 	if (mm)
 		mmput(mm);
 }
@@ -212,7 +196,6 @@ static void cb6_clear_pages(void)
 		g_pages[i].active = 0;
 	}
 }
-/* 直接改已 pin 的 PTE: 不取锁之外的任何东西, 不缺页, 可以在异常上下文调 */
 static void cb6_set_pte_now(struct cb6_page *pg, u64 val)
 {
 	if (!pg || !pg->pin.valid || !val)
@@ -220,7 +203,6 @@ static void cb6_set_pte_now(struct cb6_page *pg, u64 val)
 	wind_pte_pin_write(&pg->pin, (unsigned long)pg->va, ~0ULL,
 			   val & ~CB6_PTE_CONT);
 }
-/* 放掉页记录 (含 vunmap): 只能在没持自旋锁的地方调 */
 static void cb6_page_release(struct cb6_page *pg)
 {
 	unsigned long flags;
@@ -271,10 +253,6 @@ static void cb6_drop_all_pages(void)
 	kh_mmap_read_unlock(mm);
 	cb6_unpin_all();
 }
-/*
- * emo tlbp_page_matches 原样：必须仍是 VALID + 带私有 MARK + 带 UXN 陷阱位，
- * 且映射的物理页没变（别人 mmap/munmap 过就不能再认）
- */
 static bool cb6_page_matches(struct cb6_page *pg, struct mm_struct *mm)
 {
 	u64 pte;
@@ -282,11 +260,11 @@ static bool cb6_page_matches(struct cb6_page *pg, struct mm_struct *mm)
 	if (!mm || !pg || !pg->pin.valid)
 		return false;
 	pte = (u64)wind_pte_pin_get(&pg->pin);
-	if (!(pte & 1))				/* PTE_VALID */
+	if (!(pte & 1))
 		return false;
-	if ((pte & CB6_PTE_MARK) != CB6_PTE_MARK)	/* 私有标记 */
+	if ((pte & CB6_PTE_MARK) != CB6_PTE_MARK)
 		return false;
-	if ((pte & CB6_PTE_UXN) != CB6_PTE_UXN)	/* 陷阱位 */
+	if ((pte & CB6_PTE_UXN) != CB6_PTE_UXN)
 		return false;
 	if ((pte & KH_PTE_PA_MASK) != (pg->orig_pte & KH_PTE_PA_MASK))
 		return false;
@@ -336,8 +314,6 @@ int tlbp_rearm_index(uint32_t pid, uint32_t index)
 		cb6_note_err(CB6_E_ADD, (u64)va, -ENOSPC);
 		return -ENOSPC;
 	}
-	/* 页表页 pin 一次: 之后缺页处理里改 PTE 就是一次裸写, 不再遍历页表、
-	 * 不再 ioremap, 异常上下文里也安全 */
 	if (!pg->pin.valid) {
 		ret = wind_pte_pin(mm, va, &pg->pin);
 		if (ret) {
@@ -354,11 +330,6 @@ int tlbp_rearm_index(uint32_t pid, uint32_t index)
 		cb6_page_release(pg);
 		return -EFAULT;
 	}
-	/*
-	 * emo tlbp_rearm_index 原样：
-	 *   已带 PRIVATE MARK -> 说明陷阱已经在我们手里, 只刷新 orig_pte(幂等)
-	 *   未带            -> orig_pte 捕获干净的 PTE, 然后写回 UXN|MARK
-	 */
 	spin_lock_irqsave(&g_tlbp_lock, flags);
 	if (pte & CB6_PTE_MARK) {
 		pg->orig_pte = pte & ~CB6_PTE_UXN;
@@ -500,7 +471,6 @@ noinline int cb_el0_sync_core(struct pt_regs *uregs)
 		}
 	}
 	cb6_fp_restore(slot);
-	/* 恢复原 PTE: 走 pin 过的页表页, 不缺页也不 ioremap, 可以在锁里直接写 */
 	spin_lock_irqsave(&g_tlbp_lock, flags);
 	cb6_set_pte_now(pg, pg->orig_pte);
 	pg->active = 0;
@@ -580,12 +550,10 @@ static int cb6_add_one(struct mm_struct *mm, u32 pid,
 		return -EINVAL;
 	if (!addr || (addr & 3))
 		return -EINVAL;
-	/* 原来这里是 addr >= mm->task_size 就直接 -EFAULT; task_size 读成 0
-	 * 时(结构布局对不上/内核线程)所有合法地址都会被判死, 改用兜底判定 */
 	if (!wind_is_user_va(mm, (unsigned long)addr))
 		return -EFAULT;
 	if (pagehook_page_armed(addr))
-		return -EBUSY;		/* 同一页已被 pagehook 挂住 */
+		return -EBUSY;
 	slot = cb6_slot_get(pid, insn, &is_new);
 	if (!slot)
 		return -ENOSPC;
@@ -596,8 +564,6 @@ static int cb6_add_one(struct mm_struct *mm, u32 pid,
 	slot->page = insn & CB6_VA_MASK;
 	slot->mode = cfg->mode;
 	slot->flags = cfg->flags;
-	/* 旧代码只在 SET_RECORD 里套寄存器配置, SET 时漏了: 装上去了但一次
-	 * 都不会改寄存器(x0 还是原值), 就是自测里说的"假成功" */
 	cb6_apply_reg_req(slot, cfg);
 	cb6_apply_freg_req(slot, cfg);
 	slot->sp_en = 0;
@@ -681,15 +647,8 @@ int clonebp_set_pid(uint32_t pid_arg, const void __user *ureq)
 out_free:
 	mutex_unlock(&g_tlbp_mutex);
 	kfree(points);
-	/* 客户端契约(自测/App 都按这个判): 返回实际装上的点数, >=1 才算成功;
-	 * 一个都没装上才回错误码。旧代码成功也返回 0, 于是永远 FAIL。 */
 	return ok ? ok : ret;
 }
-/*
- * 同一页不能同时被 clonebp 和 pagehook 挂: 两边都是靠"改这一页的 PTE +
- * 共享 el0 同步钩子"来拦取的, 一起挂会互相踩 PTE/影子页, 表现为随机崩。
- * 这里给 pagehook 一侧做互斥查询。
- */
 bool clonebp_page_armed(unsigned long va)
 {
 	u64 page = (u64)va & CB6_VA_MASK;
@@ -732,7 +691,6 @@ int clonebp_del_slot(uint32_t pid, uint32_t index)
 	if (pg && pg->active) {
 		bool restore = false;
 
-		/* 这张页已经没有槽在用了: 还原原 PTE, 再放掉 pin */
 		if (g_tlbp_mm) {
 			kh_mmap_read_lock(g_tlbp_mm);
 			restore = cb6_page_matches(pg, g_tlbp_mm);

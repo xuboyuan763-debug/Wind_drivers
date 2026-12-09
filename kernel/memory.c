@@ -10,7 +10,6 @@
 #include <linux/sched.h>
 #include <linux/uaccess.h>
 #include <generated/uapi/linux/version.h>
-/* 4.9 没有 linux/sched/mm.h（4.11 才拆出去），统一用版本宏兜住 */
 #include <linux/version.h>
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0))
 #include <linux/sched/mm.h>
@@ -38,7 +37,6 @@
 #include <asm/cacheflush.h>
 #include <asm/sysreg.h>
 #define WIND_SELF_MAX (1u * 1024 * 1024)
-/* 自读/自写一次最多 kvmalloc 这么多, 总长度不设上限(按块循环) */
 #define WIND_SELF_CHUNK (256u * 1024u)
 static struct wind_phys_map wind_map_phys(phys_addr_t pa, size_t size)
 {
@@ -133,9 +131,6 @@ static inline unsigned long wind_mm_task_size(struct mm_struct *mm)
 		return *(unsigned long *)((char *)mm + mm_task_size_off);
 	return mm->task_size;
 }
-/* 用户态地址判定: 不再直接用 mm->task_size 硬比。
- * task_size 读成 0(结构体布局对不上/PF_KTHREAD)时旧代码会把所有合法用户
- * 地址都判成 -EFAULT, 这是 clonebp SET 返回 -14 的一个来源。 */
 bool wind_is_user_va(struct mm_struct *mm, unsigned long va)
 {
 	unsigned long ts = wind_mm_task_size(mm);
@@ -146,9 +141,6 @@ bool wind_is_user_va(struct mm_struct *mm, unsigned long va)
 		return false;
 	return va < ts;
 }
-/* 物理地址必须落在 RAM 里才允许 ioremap/memcpy: pte_pfn() 对设备内存、
- * ZONE_DEVICE、PGTABLE 之类的页也会返回看着正常的 pfn, 拿它去 memcpy 会
- * 触发 external abort, 表现就是"读到某个地址设备直接重启"。 */
 bool wind_pa_is_ram(phys_addr_t pa)
 {
 	unsigned long pfn = __phys_to_pfn(pa & PAGE_MASK);
@@ -157,12 +149,6 @@ bool wind_pa_is_ram(phys_addr_t pa)
 		return false;
 	return pfn_to_page(pfn) != NULL;
 }
-/*
- * 从用户 PTE 翻出来的数据页才走这一档。
- * 注意不能拿它去过滤页表页: 页表页本身带 PageTable 标志, 而遍历页表时
- * 必须先把页表页 ioremap 下来 —— 早前把这两件事混在一起, 结果所有
- * 跨进程读写/clonebp/pagehook 的页表遍历全被自己挡死(实测 ret=-5/-2/-14)。
- */
 bool wind_pa_is_user_data(phys_addr_t pa)
 {
 	unsigned long pfn = __phys_to_pfn(pa & PAGE_MASK);
@@ -171,17 +157,12 @@ bool wind_pa_is_user_data(phys_addr_t pa)
 	if (!wind_pa_is_ram(pa))
 		return false;
 	page = pfn_to_page(pfn);
-	/* Reserved: 空洞/固件保留区/MMIO; Table: 页表页; count==0: 已释放 */
 	if (PageReserved(page) || PageTable(page))
 		return false;
 	if (!page_count(page))
 		return false;
 	return true;
 }
-/* 写方向再严一档: 用户 PTE 翻出来的页一定是被映射着的(mapcount>=1),
- * 不是就说明这个 PA 是从陈旧/错误的页表项解出来的, 写下去就是改别人的内存。
- * 读不套这一条: VM_PFNMAP 之类(ashmem/graphics buffer)没有 rmap, 但读是安全的,
- * 只管住"写"这一侧, 免得把正常的读也拒掉。 */
 bool wind_pa_may_write(phys_addr_t pa)
 {
 	unsigned long pfn = __phys_to_pfn(pa & PAGE_MASK);
@@ -190,13 +171,8 @@ bool wind_pa_may_write(phys_addr_t pa)
 	if (!wind_pa_is_user_data(pa))
 		return false;
 	page = pfn_to_page(pfn);
-	/* 6.12 起 page_mapcount() 被撤了(改 folio API), 这里直接读 _mapcount:
-	 * 普通页 -1 表示没被任何页表映射, >=0 表示至少映射了一次。 */
 	return atomic_read(&page->_mapcount) >= 0;
 }
-/* 最近一次跨进程读写的现场。这个 ko 里 pr_info / pr_err / printk 全被
- * windlog.h 编译成空, 设备重启之后就什么都没了; 这几个原子变量挂在 diag
- * 上, 重启前后 cat 一下就知道最后一条读写的是哪个 va/pa、在哪一步失败。 */
 static atomic_t g_x_last_kind;
 static atomic_t g_x_last_err;
 static atomic_t g_x_last_len;
@@ -381,7 +357,6 @@ phys_addr_t translate_linear_address(struct mm_struct *mm, uintptr_t va)
 		return 0;
 	if (wind_tr_lookup(va_page, &pa))
 		return pa + (va & (PAGE_SIZE - 1));
-	/* 快路径: 页表页走 map_cache, 不再每层 vmap 一次 */
 	{
 		int cerr = -EINVAL;
 		u64 v = wind_pte_read_cached(mm, (unsigned long)va, &cerr);
@@ -391,9 +366,6 @@ phys_addr_t translate_linear_address(struct mm_struct *mm, uintptr_t va)
 
 			if (!(v & 1))
 				return 0;
-			/* 用 pte_pfn() 而不是裸掩码: 52bit PA 的高位在 PTE
-			 * 的 bit9:8, 直接 & PTE_ADDR_MASK 会丢高位 -> 翻译到
-			 * 完全不同的物理页 */
 			tv = __pte(v);
 			pa = (phys_addr_t)(pte_pfn(tv) << PAGE_SHIFT) +
 			     (va & (PAGE_SIZE - 1));
@@ -402,7 +374,6 @@ phys_addr_t translate_linear_address(struct mm_struct *mm, uintptr_t va)
 			wind_tr_store(va_page, pa & PAGE_MASK);
 			return pa;
 		}
-		/* cerr == -EAGAIN: 抢不到缓存锁, 走下面的慢路径 */
 	}
 	pte = wind_mm_pte_locate(mm, va, &m);
 	if (!pte)
@@ -1084,7 +1055,6 @@ static void *wind_slot_lookup_locked(phys_addr_t pa_page)
 	s->stamp = now;
 	return s->addr;
 }
-/* 只在原子上下文用: 命中已有缓存才返回, 绝不分配(分配会睡) */
 static void *wind_slot_peek_locked(phys_addr_t pa_page)
 {
 	unsigned long now = jiffies;
@@ -1097,13 +1067,6 @@ static void *wind_slot_peek_locked(phys_addr_t pa_page)
 	}
 	return NULL;
 }
-/*
- * 页表页也走上面这个 map_cache: 以前 wind_mm_pte_locate_at() 每往下走一层
- * 都要 wind_map_phys(页表页), 一次 4KB 读要两次 vmap + 建页表 + TLB,
- * 大范围读基本全花在建映射上。页表页必然是 RAM(前面 pfn_valid 保证),
- * 所以复用缓存里的 kva 是安全的; 命中时整个遍历只剩几次内存读。
- * 这些函数都在 g_map_mutex 里取指针, 返回前已经释放, 调用方拿不到野指针。
- */
 static pteval_t *wind_walk_pte_ptr_locked(struct mm_struct *mm, unsigned long va,
 					  bool atomic, int *err)
 {
@@ -1159,7 +1122,7 @@ u64 wind_pte_read_cached(struct mm_struct *mm, unsigned long va, int *err)
 	if (!mm)
 		return 0;
 	if (!mutex_trylock(&g_map_mutex))
-		return 0;		/* 拿不到缓存锁: 让调用方走慢路径 */
+		return 0;
 	p = wind_walk_pte_ptr_locked(mm, va, in_atomic() || irqs_disabled(), err);
 	if (p)
 		v = READ_ONCE(*p);
@@ -1192,9 +1155,6 @@ int wind_pte_write_cached(struct mm_struct *mm, unsigned long va, pteval_t mask,
 		     : : "r" ((va & PAGE_MASK) >> PAGE_SHIFT) : "memory");
 	return 0;
 }
-/* 整页缓存读: 以前只肯走 <=32 字节的 tmp 拷贝, 每页都要 ioremap 一次,
- * 大范围读的速度就死在建/拆映射上。现在直接把缓存里的 kva 拷给用户,
- * 命中就是一次哈希 + 一次 copy_to_user。 */
 static bool wind_read_cached_page(phys_addr_t pa_page, size_t off,
 				  void __user *buffer, size_t size, bool safe)
 {
@@ -1215,7 +1175,6 @@ static bool wind_read_cached_page(phys_addr_t pa_page, size_t off,
 	mutex_unlock(&g_map_mutex);
 	return ok;
 }
-/* 写方向同理: 命中缓存就不 ioremap */
 static bool wind_write_cached_page(phys_addr_t pa_page, size_t off,
 				   const void __user *buffer, size_t size)
 {
@@ -1331,13 +1290,8 @@ static bool __read_mm(struct mm_struct *mm, uintptr_t addr, void __user *buffer,
 {
 	if (!mm || !buffer || !size)
 		return false;
-	/* 长度不设上限: 循环每轮至少前进 1 字节, 翻译失败立刻退出,
-	 * 所以再大的 size 也只跑到目标映射边界为止。只挡地址回绕。 */
 	if (addr + size < addr)
 		return false;
-	/* 持目标 mmap_lock: 不持的话目标 munmap/退出时页表页会被释放并
-	 * 复用, 我们就会把别人的数据当 PTE 解出一个随机物理页再读写 ——
-	 * 这就是"跨进程一跑就崩"的来源。 */
 	kh_mmap_read_lock(mm);
 	while (size > 0)
 	{
@@ -1400,7 +1354,6 @@ static bool __write_mm(struct mm_struct *mm, uintptr_t addr, const void __user *
 	kh_mmap_read_unlock(mm);
 	return size == 0;
 }
-/* 自读: 分块走 kvmalloc, 长度不设上限 */
 static bool wind_self_read(uintptr_t src, void __user *dst, size_t size)
 {
 	void *tmp;

@@ -35,9 +35,4 @@ static inline __printf(1, 2) void __wind_log_sink(const char *fmt, ...)
 #undef dev_notice
 #undef printk
 #define printk(fmt, ...) WIND_LOG(fmt, ##__VA_ARGS__)
-/*
- * 4.9 的 include/linux/device.h 里 dev_notice()/dev_warn() 等还是"函数原型"，
- * 在这里用同名宏顶掉会让原型变成 do{}while(0)，直接编译失败；而且 dev_* 在
- * 本驱动里用量极小。所以只压 pr_*，dev_* 保持内核原样。
- */
 #endif

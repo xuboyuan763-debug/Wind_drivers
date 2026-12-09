@@ -1,17 +1,9 @@
-/*
- * uxn.c —— UXN(EL0 execute-never) 页级拦截接口
- *
- * 只做三件事：把某页 PTE 打上 UXN|MARK（取指就会 instruction abort）、
- * 还原原始 PTE、查询当前状态。PTE 读写与 TLB 刷新复用 memory.c 的
- * wind_pte_read_cached / wind_pte_write_cached（后者自带 tlbi vaae1is/vale1is）。
- */
 #define pr_fmt(fmt) KBUILD_MODNAME ": uxn: " fmt
 
 #include <linux/errno.h>
 #include <linux/mm.h>
 #include <linux/pid.h>
 #include <linux/sched.h>
-/* 4.9 没有 linux/sched/mm.h（4.11 才拆出去），统一用版本宏兜住 */
 #include <linux/version.h>
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0))
 #include <linux/sched/mm.h>
@@ -26,10 +18,10 @@
 #include "uxn.h"
 
 struct uxn_page {
-	unsigned long va;		/* 页基址，0 = 空闲     */
-	u64 orig_pte;			/* 原始 PTE（无 UXN）    */
-	__s32 pid;			/* 属于哪个进程，卸载时用来还原 */
-	u8  active;			/* 1 = 已置 UXN|MARK     */
+	unsigned long va;
+	u64 orig_pte;
+	__s32 pid;
+	u8  active;
 	u8  pad[3];
 };
 
@@ -95,7 +87,6 @@ void uxn_module_exit(void)
 {
 	int i;
 
-	/* 卸载前尽力还原：记着 pid，能拿到 mm 就把原始 PTE 写回去 */
 	for (i = 0; i < UXN_MAX_PAGES; i++) {
 		struct uxn_page pg;
 		struct mm_struct *mm;

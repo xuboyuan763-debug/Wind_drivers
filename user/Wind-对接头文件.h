@@ -31,20 +31,13 @@
 
 #define WIND_NL_MAGIC 0x574E4C31u
 
-/* ---- 寄生通讯 (内核 paras= 参数对应的用户态客户端) ----
- * 不新建任何 socket/协议号: 载荷里带魔数, 内核在既有 syscall 上识别。
- *   PARAS_ZYGOTE: 请求走 process_vm_writev, 结果走 process_vm_readv
- *   PARAS_NETD  : 请求走 sendto, 结果内核直接回写到同一缓冲
- * 载荷 24 字节, 与 kernel/paras.c 的 struct paras_hdr 一一对应。
- */
-#define WIND_PARAS_MAGIC 0x534E4557u   /* 'W','E','N','S' 小端 */
+#define WIND_PARAS_MAGIC 0x534E4557u
 
-/* 模块自隐藏状态 (对应 OP_MODULE_STATE 返回值) */
 enum WIND_MODHIDE_STATE
 {
 	WIND_MODHIDE_OFF  = 0,
-	WIND_MODHIDE_LIST = 1,   /* 只摘了 module 链表 / 只摘了 sysfs */
-	WIND_MODHIDE_FULL = 2,   /* 链表 + sysfs 都摘了 */
+	WIND_MODHIDE_LIST = 1,
+	WIND_MODHIDE_FULL = 2,
 };
 
 enum WIND_PARAS_MODE
@@ -57,11 +50,11 @@ enum WIND_PARAS_MODE
 
 typedef struct _WIND_PARAS_HDR
 {
-	uint8_t  m[4];      /* WIND_PARAS_MAGIC 的 4 个字节 */
+	uint8_t  m[4];
 	uint32_t seq;
 	uint32_t op;
-	uint64_t arg;       /* 用户指针, 与 ioctl 第三参数同义 */
-	uint32_t sum;       /* seq*0x9E3779B1 ^ op ^ (arg>>32) ^ arg */
+	uint64_t arg;
+	uint32_t sum;
 } __attribute__((packed)) WIND_PARAS_HDR, *PWIND_PARAS_HDR;
 
 static_assert(sizeof(WIND_PARAS_HDR) == 24, "WIND_PARAS_HDR 必须 24 字节");
@@ -110,7 +103,7 @@ enum OPERATIONS
 	OP_UNHIDE_ALL    = WIND_OP_BASE + 0x0B,
 	OP_KGSL_HIDE     = WIND_OP_BASE + 0x0E,
 	OP_KGSL_HOOK     = WIND_OP_BASE + 0x0F,
-	/* 陀螺仪（libsensorservice uprobe），结构见 kernel/ks_abi.h */
+
 	OP_KSGYRO_SETUP   = WIND_OP_BASE + 0x73,
 	OP_KSGYRO_MOTION  = WIND_OP_BASE + 0x74,
 	OP_KSGYRO_GET     = WIND_OP_BASE + 0x75,
@@ -126,6 +119,8 @@ enum OPERATIONS
 	OP_CLONEBP_CLEAR_RECORDS= WIND_OP_BASE + 0x45,
 	OP_CLONEBP_REFRESH      = WIND_OP_BASE + 0x46,
 	OP_CLONEBP_TIMING       = WIND_OP_BASE + 0x47,
+	OP_CLONEBP_DEL          = WIND_OP_BASE + 0x48,
+	OP_CLONEBP_REARM        = WIND_OP_BASE + 0x49,
 
 	OP_ACE_SET              = WIND_OP_BASE + 0x50,
 	OP_ACE_QUERY            = WIND_OP_BASE + 0x51,
@@ -139,6 +134,14 @@ enum OPERATIONS
 	OP_MODULE_STATE         = WIND_OP_BASE + 0x62,
 	OP_DIAG                 = WIND_OP_BASE + 0x63,
 	OP_PARAS_STATE          = WIND_OP_BASE + 0x64,
+
+	OP_TOUCH                = WIND_OP_BASE + 0x70,
+	OP_TOUCH_STATUS         = WIND_OP_BASE + 0x71,
+	OP_TOUCH_V2             = WIND_OP_BASE + 0x72,
+	OP_UDP_INIT             = WIND_OP_BASE + 0x77,
+	OP_UDP_READ             = WIND_OP_BASE + 0x78,
+	OP_UDP_STOP             = WIND_OP_BASE + 0x79,
+	OP_UXN                  = WIND_OP_BASE + 0x7A,
 };
 
 enum READ_MODE
@@ -189,6 +192,127 @@ typedef struct _MODE_REQUEST
 	uint32_t mode;
 } MODE_REQUEST, *PMODE_REQUEST;
 
+struct touch_event_req {
+	int32_t  slot;
+	int32_t  x;
+	int32_t  y;
+	int32_t  down;
+};
+
+#define TOUCH_STATUS_PATH_MAX 96
+#define TOUCH_STATUS_COMM_MAX 16
+
+struct touch_status {
+	uint8_t  installed;
+	uint8_t  last_reject_reason;
+	uint16_t pad0;
+	uint32_t patched_uid;
+	uint64_t reject_uid_count;
+	uint64_t reject_name_count;
+	uint64_t reject_path_count;
+	uint64_t reject_caps_count;
+	char     patched_path[TOUCH_STATUS_PATH_MAX];
+	char     patched_comm[TOUCH_STATUS_COMM_MAX];
+	int32_t  abs_x_min;
+	int32_t  abs_x_max;
+	int32_t  abs_y_min;
+	int32_t  abs_y_max;
+	uint8_t  has_mt_slot;
+	uint8_t  has_mt_tracking_id;
+	uint8_t  has_btn_touch;
+	uint8_t  pad1[5];
+};
+
+struct touch_v2_cached_event {
+	uint32_t type;
+	uint32_t code;
+	int32_t  value;
+};
+
+#define KS_GYRO_ABI_VERSION      1
+#define KS_GYRO_SENSOR_TYPE_GYRO 4
+#define KS_GYRO_API_AIDL         0
+#define KS_GYRO_API_HIDL         1
+
+struct ks_gyro_setup_req {
+	uint32_t version;
+	uint32_t convert_offset;
+	uint32_t sensor_api;
+	uint32_t result;
+};
+
+struct ks_gyro_motion_req {
+	uint32_t x;
+	uint32_t y;
+	uint32_t enabled;
+	uint32_t result;
+};
+
+struct ks_gyro_state {
+	uint32_t installed;
+	uint32_t enabled;
+	int32_t  sensor_type;
+	uint32_t convert_offset;
+	uint32_t sensor_api;
+	uint32_t injects;
+	uint32_t result;
+	uint32_t reserved;
+};
+
+#define UDP_CAP_MAX_PAYLOAD 2048
+#define UDP_CAP_READ_MAX    32
+#define UDP_CAP_RING        256
+#define UDP_CAP_F_TRUNC     0x1
+
+struct udp_cap_packet {
+	uint32_t src_ip;
+	uint32_t dst_ip;
+	uint16_t src_port;
+	uint16_t dst_port;
+	uint16_t payload_len;
+	uint16_t flags;
+	uint32_t sock_uid;
+	uint64_t seq;
+	uint64_t ts_ns;
+	uint32_t reserved;
+	uint8_t  payload[UDP_CAP_MAX_PAYLOAD];
+};
+
+struct udp_cap_init_req {
+	int32_t  pid;
+	uint32_t min_payload;
+	uint32_t max_payload;
+	uint32_t max_count;
+	uint32_t captured;
+	uint32_t overflow;
+	uint32_t reserved;
+};
+
+struct udp_cap_read_req {
+	uint32_t max_count;
+	uint32_t out_count;
+	uint64_t buf;
+	uint64_t captured;
+	uint64_t overflow;
+	uint32_t reserved;
+};
+
+#define UXN_BIT  (1ULL << 54)
+#define UXN_MARK (1ULL << 58)
+#define UXN_ACTION_QUERY  0
+#define UXN_ACTION_ARM    1
+#define UXN_ACTION_DISARM 2
+#define UXN_MAX_PAGES     16
+
+struct uxn_request {
+	int32_t  pid;
+	uint32_t action;
+	uint64_t addr;
+	uint64_t orig_pte;
+	uint32_t state;
+	uint32_t reserved;
+};
+
 typedef struct _GYRO_REQUEST
 {
 	uint32_t rx, ry, rz;
@@ -213,10 +337,9 @@ typedef struct _WIND_MAP_STATS
 #define CLONEBP_FREG_MAX     8
 #define CLONEBP_BRK_IMM_BASE 0x1000
 
-/* 浮点寄存器写回宽度 (freg_width) */
-#define FREG_WIDTH_S  0   /* S<n> 32bit  (默认) */
-#define FREG_WIDTH_D  1   /* D<n> 64bit */
-#define FREG_WIDTH_Q  2   /* Q<n> 128bit */
+#define FREG_WIDTH_S  0
+#define FREG_WIDTH_D  1
+#define FREG_WIDTH_Q  2
 
 #define CLONEBP_MODE_LOG     0
 #define CLONEBP_MODE_REWRITE 1
@@ -249,14 +372,14 @@ typedef struct _CLONEBP_POINT_CONFIG
 	uint8_t  patch[CLONEBP_PATCH_MAX];
 	uint32_t freg_base;
 	uint32_t freg_mask;
-	uint32_t freg_val[CLONEBP_FREG_MAX]; /* float 位模式 */
-	uint32_t freg_width;                     /* FREG_WIDTH_S/D/Q */
-	uint64_t freg_val64[CLONEBP_FREG_MAX];   /* D 值 / Q 低 64 位 */
-	uint64_t freg_val64_hi[CLONEBP_FREG_MAX];/* Q 高 64 位 */
-	uint32_t fpcr_mask;                      /* 0=不写 FPCR */
-	uint32_t fpcr_val;                       /* FPCR 目标位 */
-	uint64_t tpidrro_val;                    /* TPIDRRO_EL0 目标位 */
-	uint64_t tpidrro_mask;                   /* 0=不写 */
+	uint32_t freg_val[CLONEBP_FREG_MAX];
+	uint32_t freg_width;
+	uint64_t freg_val64[CLONEBP_FREG_MAX];
+	uint64_t freg_val64_hi[CLONEBP_FREG_MAX];
+	uint32_t fpcr_mask;
+	uint32_t fpcr_val;
+	uint64_t tpidrro_val;
+	uint64_t tpidrro_mask;
 } CLONEBP_POINT_CONFIG, *PCLONEBP_POINT_CONFIG;
 
 typedef struct _CLONEBP_SET_REQUEST
@@ -303,8 +426,6 @@ typedef struct _CLONEBP_RECORDS_REQUEST
 	CLONEBP_RECORD *records;
 	uint32_t *count_out;
 } CLONEBP_RECORDS_REQUEST, *PCLONEBP_RECORDS_REQUEST;
-
-
 
 #define CLONEBP_TIMING_BALANCE  (1u << 0)
 #define CLONEBP_TIMING_JITTER   (1u << 1)
@@ -434,15 +555,12 @@ typedef struct _SHAREMEM_REQUEST
 static_assert(sizeof(PAGE_HOOK_REQUEST) == 32, "PAGE_HOOK_REQUEST 必须 32 字节");
 static_assert(sizeof(HOOK_VIEW_REQUEST) == 16, "HOOK_VIEW_REQUEST 必须 16 字节");
 
-
-
-/* 寄生通道真实状态 (OP_PARAS_STATE) —— 模块自隐藏后 sysfs 读不到, 只能走这里 */
 #define WIND_DIAG_MAX 1024
 
 typedef struct _PARAS_STATE
 {
-	int32_t  host;        /* 0=off 1=zygote 2=netd 3=both 4=uring 5=all */
-	int32_t  hooks;       /* 实际挂上的探针数, 0 = 寄生不可用 */
+	int32_t  host;
+	int32_t  hooks;
 	uint64_t reqs;
 	uint64_t bad;
 	char     host_name[24];
@@ -471,7 +589,6 @@ public:
 
 	int clonebp_set_timing(CLONEBP_TIMING_CONFIG *io) { return io ? xfer(OP_CLONEBP_TIMING, (uintptr_t)io) : -1; }
 
-
 	int ace_set(uint32_t tgid) { ACE_SET_REQUEST r; memset(&r,0,sizeof(r)); r.tgid=tgid; r.features=0xFFFFFFFFu; r.verbose=2; r.inte=2; return xfer(OP_ACE_SET,(uintptr_t)&r); }
 	int ace_verbose(int on) { ACE_SET_REQUEST r; memset(&r,0,sizeof(r)); r.tgid=0; r.features=0xFFFFFFFFu; r.verbose=on; r.inte=2; return xfer(OP_ACE_SET,(uintptr_t)&r); }
 	int ace_inte(int mode) { ACE_SET_REQUEST r; memset(&r,0,sizeof(r)); r.tgid=0; r.features=0xFFFFFFFFu; r.verbose=2; r.inte=mode; return xfer(OP_ACE_SET,(uintptr_t)&r); }
@@ -481,7 +598,6 @@ public:
 	int ace_get_features(uint32_t *out) { if(!out) return -1; ACE_QUERY_REQUEST r; memset(&r,0,sizeof(r)); r.cmd=ACE_QUERY_FEATURES; long ret=xfer(OP_ACE_QUERY,(uintptr_t)&r); if(ret==0) *out=r.features; return (int)ret; }
 	int ace_get_pkgname(uint32_t pid, char *out, uint32_t cap) { if(!out||!cap) return -1; ACE_QUERY_REQUEST r; memset(&r,0,sizeof(r)); r.cmd=ACE_QUERY_PKGNAME; r.pid=pid; long ret=xfer(OP_ACE_QUERY,(uintptr_t)&r); if(ret==0) { snprintf(out,cap,"%s",r.pkgname); } return (int)ret; }
 
-	/* ---- 页级执行补丁 hook ---- */
 	int page_hook(uintptr_t address, const void *patch, uint32_t size)
 	{
 		PAGE_HOOK_REQUEST r;
@@ -519,31 +635,21 @@ public:
 		return (int)xfer(OP_PAGEHOOK_STAT, (uintptr_t)out);
 	}
 
-	/* ---------------- 模块自隐藏 ---------------- */
-
-	/* 摘 module 链表 + 摘 /sys/module。摘完 lsmod / /proc/modules /
-	 * /proc/kallsyms 都看不到 wind。注意: rmmod 前必须先 module_show() */
 	int module_hide()
 	{
 		return (int)xfer(OP_MODULE_HIDE, (uintptr_t)0);
 	}
 
-	/* 恢复: 挂回 module 链表并重建 /sys/module, 之后 rmmod 才可用 */
 	int module_show()
 	{
 		return (int)xfer(OP_MODULE_SHOW, (uintptr_t)0);
 	}
 
-	/* 0=未隐藏 1=只摘了链表/sysfs 之一 2=链表+sysfs 都摘了 */
 	int module_state()
 	{
 		return (int)xfer(OP_MODULE_STATE, (uintptr_t)0);
 	}
 
-	/* ---------------- 诊断 (隐藏后 sysfs 不可用, 走 netlink) ---------------- */
-
-	/* 把 diag 文本写进 buf, 返回字节数(不含结尾 NUL), 失败返回负值。
-	 * 内容与 /sys/module/wind/parameters/diag 完全一致 */
 	int diag_text(char *buf, size_t len)
 	{
 		int n;
@@ -556,7 +662,6 @@ public:
 		return n;
 	}
 
-	/* 寄生通道真实状态。判断寄生是否可用看 hooks, 别只看 host */
 	int paras_state(PARAS_STATE *out)
 	{
 		if (!out) return -1;
@@ -564,7 +669,6 @@ public:
 		return (int)xfer(OP_PARAS_STATE, (uintptr_t)out);
 	}
 
-	/* 返内核实际生效的寄生模式; hooks==0 时返回 OFF (通道实际不可用) */
 	int paras_mode()
 	{
 		PARAS_STATE st;
@@ -582,9 +686,6 @@ public:
 		return WIND_PARAS_OFF;
 	}
 
-	/* ---- 跨进程共享物理页 ----
-	 * 返回当前进程可直接访问的地址, target 侧地址写进 target_out。
-	 */
 	uintptr_t share_alloc(size_t size, uint32_t prot,
 			      uintptr_t *target_out = nullptr,
 			      size_t *allocated_out = nullptr)
@@ -711,13 +812,7 @@ private:
 		return ioctl(fd, op, arg);
 	}
 public:
-	/* ---------------- 寄生通讯 ---------------- */
 
-	/* 内核当前生效的寄生模式: 读 /sys/module/wind/parameters/paras */
-	/* 读内核真实寄生状态。不能只看 /sys/module/wind/parameters/paras:
-	 * 那是 insmod 时传的模块参数, 即使 kprobe 全挂不上(被黑名单挡), 它
-	 * 也还是 "zygote"/"netd"。要看 diag 里的 hooks= 字段 —— 0 表示一条
-	 * 探针都没挂上, 寄生通道实际不可用。 */
 	static int paras_kernel_mode()
 	{
 		int fd = ::open("/sys/module/wind/parameters/diag", O_RDONLY);
@@ -734,7 +829,6 @@ public:
 			return WIND_PARAS_OFF;
 		buf[n] = 0;
 
-		/* 找 "paras: host=xxx(N) hooks=M ..." 这段 */
 		{
 			const char *p = strstr(buf, "paras: host=");
 
@@ -746,7 +840,7 @@ public:
 		}
 
 		if (hooks <= 0)
-			return WIND_PARAS_OFF;   /* 探针没挂上, 实际不可用 */
+			return WIND_PARAS_OFF;
 
 		if (!strncmp(host, "zygote", 6))
 			return WIND_PARAS_ZYGOTE;
@@ -757,8 +851,6 @@ public:
 		return WIND_PARAS_OFF;
 	}
 
-	/* zygote 寄生: 请求写进 local_iov -> process_vm_writev,
-	 * 结果用 process_vm_readv 取回(内核把 result 写进 local_iov[0])。 */
 	long xfer_paras_zygote(unsigned int op, uintptr_t arg)
 	{
 		WIND_PARAS_HDR h;
@@ -773,7 +865,6 @@ public:
 		ri.iov_base = dummy;
 		ri.iov_len  = sizeof(dummy);
 
-		/* 目标填自己: 内核在 syscall 返回处拦下, 不会真的跨进程拷 */
 		ret = syscall(__NR_process_vm_writev, (pid_t)getpid(),
 		              &li, 1UL, &ri, 1UL, 0UL);
 		if (ret != (long)sizeof(h))
@@ -791,7 +882,6 @@ public:
 		return (long)h.arg;
 	}
 
-	/* netd 寄生: sendto 一帧, 内核在返回处识别并直接回写同一缓冲 */
 	long xfer_paras_netd(unsigned int op, uintptr_t arg)
 	{
 		WIND_PARAS_HDR h;
@@ -805,7 +895,7 @@ public:
 				return -errno;
 			memset(&sa, 0, sizeof(sa));
 			sa.sin_family = AF_INET;
-			sa.sin_port = htons(9);           /* discard, 不要求有人监听 */
+			sa.sin_port = htons(9);
 			sa.sin_addr.s_addr = htonl(0x7F000001u);
 			paras_addr = sa;
 		}
@@ -819,37 +909,31 @@ public:
 		return (long)h.arg;
 	}
 
-	/* io_uring 寄生: 借用 io_uring_enter 的 argp 扩展缓冲做载荷。
-	 * 内核在返回处读 argp, 不关心 enter 是否成功。没有 io_uring fd 也能
-	 * 触发(fd 传 0, 返回 -EBADF, 但 kretprobe 已经拦到)。要更"像真的",
-	 * 可以先 io_uring_setup 拿个真 fd。 */
 	long xfer_paras_uring(unsigned int op, uintptr_t arg)
 	{
 		WIND_PARAS_HDR h;
 		long ret;
 
 		wind_paras_fill(h, ++paras_seq, op, (uint64_t)arg);
-		/* IORING_ENTER_EXT_ARG = 1U << 3: 让内核走 argp/argsz 读取路径 */
+
 		ret = syscall(__NR_io_uring_enter, 0, 0UL, 0UL,
 		              1UL << 3, &h, (size_t)sizeof(h));
 		if (ret == (long)sizeof(h))
 			return (long)h.arg;
-		/* enter 失败不代表通道失败: 内核 kretprobe 在返回处已经把结果
-		 * 回写进 h.arg 了。 */
+
 		return (long)h.arg;
 	}
 
-	/* 按内核当前模式自动选一条寄生通道 */
 	long xfer_paras(unsigned int op, uintptr_t arg)
 	{
-		/* 用 netlink 查真实状态: 模块自隐藏后 sysfs 已被摘, 静态版本读不到 */
+
 		int m = paras_mode();
 
 		if (m == WIND_PARAS_ZYGOTE)
 			return xfer_paras_zygote(op, arg);
 		if (m == WIND_PARAS_NETD)
 			return xfer_paras_netd(op, arg);
-		return xfer_impl(op, arg);   /* 没开寄生 -> 回落 netlink */
+		return xfer_impl(op, arg);
 	}
 
 public:
@@ -1219,23 +1303,113 @@ public:
 	int kgsl_hide(pid_t target) { return (int)xfer_impl(OP_KGSL_HIDE, (uintptr_t)target); }
 	int kgsl_hook() { return (int)xfer_impl(OP_KGSL_HOOK, 0); }
 
-	int gyro_install(pid_t target) { return (int)xfer_impl(OP_GYRO_INSTALL, (uintptr_t)target); }
-	int gyro_remove() { return (int)xfer_impl(OP_GYRO_REMOVE, 0); }
+	long call(unsigned op, uintptr_t arg) { return xfer_impl(op, arg); }
 
-	int gyro_set(float rx, float ry, float rz)
+	int touch(int32_t slot, int32_t x, int32_t y, int down)
 	{
-		GYRO_REQUEST gr;
-		union { float f; uint32_t u; } c;
-
-		c.f = rx; gr.rx = c.u;
-		c.f = ry; gr.ry = c.u;
-		c.f = rz; gr.rz = c.u;
-		return (int)xfer_impl(OP_GYRO_SET, (uintptr_t)&gr);
+		touch_event_req r;
+		memset(&r, 0, sizeof(r));
+		r.slot = slot; r.x = x; r.y = y; r.down = down ? 1 : 0;
+		return (int)xfer_impl(OP_TOUCH, (uintptr_t)&r);
 	}
 
-	int gyro_enable(bool enabled) { return (int)xfer_impl(OP_GYRO_ENABLE, (uintptr_t)(enabled ? 1 : 0)); }
-	int gyro_stop() { return (int)xfer_impl(OP_GYRO_STOP, 0); }
-	int gyro_resume() { return (int)xfer_impl(OP_GYRO_RESUME, 0); }
+	int touch_status(struct touch_status *out)
+	{
+		return out ? (int)xfer_impl(OP_TOUCH_STATUS, (uintptr_t)out) : -1;
+	}
+
+	int touch_v2(const struct touch_v2_cached_event *evs, uint32_t count)
+	{
+		return evs ? (int)xfer_impl(OP_TOUCH_V2, (uintptr_t)evs) : -1;
+	}
+
+	int ksgyro_setup(uint32_t convert_offset, uint32_t sensor_api)
+	{
+		ks_gyro_setup_req r;
+		memset(&r, 0, sizeof(r));
+		r.version = KS_GYRO_ABI_VERSION;
+		r.convert_offset = convert_offset;
+		r.sensor_api = sensor_api;
+		return (int)xfer_impl(OP_KSGYRO_SETUP, (uintptr_t)&r);
+	}
+
+	int ksgyro_motion(float x, float y, bool enabled)
+	{
+		ks_gyro_motion_req r;
+		union { float f; uint32_t u; } cx, cy;
+		memset(&r, 0, sizeof(r));
+		cx.f = x; cy.f = y;
+		r.x = cx.u; r.y = cy.u; r.enabled = enabled ? 1 : 0;
+		return (int)xfer_impl(OP_KSGYRO_MOTION, (uintptr_t)&r);
+	}
+
+	int ksgyro_get(ks_gyro_state *out)
+	{
+		return out ? (int)xfer_impl(OP_KSGYRO_GET, (uintptr_t)out) : -1;
+	}
+
+	int ksgyro_disable() { return (int)xfer_impl(OP_KSGYRO_DISABLE, 0); }
+
+	int udp_init(int32_t pid, uint32_t min_payload, uint32_t max_payload)
+	{
+		udp_cap_init_req r;
+		memset(&r, 0, sizeof(r));
+		r.pid = pid; r.min_payload = min_payload; r.max_payload = max_payload;
+		return (int)xfer_impl(OP_UDP_INIT, (uintptr_t)&r);
+	}
+
+	int udp_read(udp_cap_packet *pkts, uint32_t max_count,
+		     uint32_t *out_count, uint64_t *captured, uint64_t *overflow)
+	{
+		udp_cap_read_req r;
+		memset(&r, 0, sizeof(r));
+		r.max_count = max_count;
+		r.buf = (uint64_t)(uintptr_t)pkts;
+		if (xfer_impl(OP_UDP_READ, (uintptr_t)&r) != 0)
+			return -1;
+		if (out_count) *out_count = r.out_count;
+		if (captured)  *captured  = r.captured;
+		if (overflow)  *overflow  = r.overflow;
+		return 0;
+	}
+
+	int udp_stop() { return (int)xfer_impl(OP_UDP_STOP, 0); }
+
+	int uxn(int32_t pid, uint32_t action, uintptr_t addr,
+		uint64_t *orig_pte, uint32_t *state)
+	{
+		uxn_request r;
+		memset(&r, 0, sizeof(r));
+		r.pid = pid; r.action = action; r.addr = (uint64_t)addr;
+		if (xfer_impl(OP_UXN, (uintptr_t)&r) != 0)
+			return -1;
+		if (orig_pte) *orig_pte = r.orig_pte;
+		if (state)    *state    = r.state;
+		return 0;
+	}
+
+	int uxn_arm(int32_t pid, uintptr_t addr, uint64_t *orig_pte)
+	{
+		return uxn(pid, UXN_ACTION_ARM, addr, orig_pte, NULL);
+	}
+
+	int uxn_disarm(int32_t pid, uintptr_t addr)
+	{
+		return uxn(pid, UXN_ACTION_DISARM, addr, NULL, NULL);
+	}
+
+	int clonebp_del(uint32_t slot) { return (int)xfer_impl(OP_CLONEBP_DEL, (uintptr_t)slot); }
+	int clonebp_rearm(int32_t pid) { return (int)xfer_impl(OP_CLONEBP_REARM, (uintptr_t)pid); }
+
+	int mem_alloc(SHAREMEM_REQUEST *req)
+	{
+		return req ? (int)xfer_impl(OP_MEM_ALLOC, (uintptr_t)req) : -1;
+	}
+
+	int mem_free(SHAREMEM_REQUEST *req)
+	{
+		return req ? (int)xfer_impl(OP_MEM_FREE, (uintptr_t)req) : -1;
+	}
 
 	class Frame
 	{

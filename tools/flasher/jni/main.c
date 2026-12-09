@@ -311,10 +311,6 @@ static void dump_dmesg(void)
 	run(argv);
 }
 
-/*
- * 授权闸门：到期/无效直接拒绝刷入。
- * 提示语固定为 [KEY] -> 授权已到期请告知作者续费
- */
 static int lic_gate(void)
 {
 	struct lic_info li;
@@ -468,7 +464,7 @@ do_load:
 			}
 		}
 	}
-	
+
 	{
 		char a_hd[32], a_hp[32], a_hg[32], a_ob[32], a_fl[32], a_gy[32];
 		char a_ps[32], a_kp[320];

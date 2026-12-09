@@ -107,7 +107,6 @@ out:
 long wind_dispatch_ioctl(unsigned int cmd, unsigned long arg);
 static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 {
-	/* 授权到期/无效：直接拒绝所有操作（[KEY] -> 授权已到期请告知作者续费） */
 	if (wind_lic_tick() != 0)
 		return -EACCES;
 
@@ -319,7 +318,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		if (!req.patch_buffer || !req.patch_size ||
 		    req.patch_size > PAGE_HOOK_PATCH_MAX)
 			return -EINVAL;
-		/* 同一页不能同时被 clonebp 和 pagehook 挂 */
 		if (clonebp_page_armed(req.address))
 			return -EBUSY;
 		kbuf = kmalloc(req.patch_size, GFP_KERNEL);
@@ -490,10 +488,6 @@ static int __init driver_entry(void)
 	ret = wind_sym_init();
 	if (ret)
 		return ret;
-	/*
-	 * 先验授权再往下初始化：未注入/签名不符/已到期都拒绝加载，
-	 * 提示 [KEY] -> 授权已到期请告知作者续费（见 windlic.c）。
-	 */
 	ret = wind_lic_init();
 	if (ret) {
 		wind_sym_exit();

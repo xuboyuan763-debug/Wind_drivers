@@ -38,19 +38,6 @@ MODULE_PARM_DESC(nl_unit, "netlink 协议号 23..31 固定单号; -1 = 31..23 �
 #if WIND_NL_NEEDS_CB_MUTEX
 static DEFINE_MUTEX(g_nl_cb_mutex);
 #endif
-/*
- * 为什么不能直接在 wind_nl_input() 里跑命令：
- *   netlink 的 kernel input 回调是在发送方 syscall 里、但持着 socket 锁且 BH
- *   关闭的上下文；而读内存这条链上全是会睡的操作 ——（1）kh_mmap_read_lock()
- *   要 down_read(mmap_sem)；（2）wind_map_phys() 要 vmap/vunmap；（3）大块读
- *   要 kvmalloc；（4）copy_to_user() 落到客户端缓冲区时如果那一页还没驻留，
- *   会触发缺页。这些在回调里要么被拒、要么直接失败，于是出现
- *   "客户端缓冲区页没驻留的那一次失败、下一次（页已驻留）成功"，
- *   双缓冲轮询看起来就是 1 秒能读、1 秒读不到。
- * 修法：回调只做校验 + 拷一份请求 + 抓发送方 task，然后丢给 workqueue；
- *   工作线程里 kthread_use_mm() 切到发送方的 mm 再执行、再回包，
- *   这样 copy_to_user / mmap_lock / vmap 全在可睡上下文里，读不再抖。
- */
 struct wind_nl_work {
 	struct work_struct work;
 	WIND_NL_MSG msg;
@@ -141,7 +128,7 @@ static void wind_nl_input(struct sk_buff *skb)
 	if (!g_nl_wq)
 		return;
 	if (atomic_read(&g_nl_pending) >= WIND_NL_MAX_PENDING)
-		return;			/* 队列满了直接丢，客户端会重发 */
+		return;
 
 	w = kzalloc(sizeof(*w), GFP_ATOMIC);
 	if (!w)
