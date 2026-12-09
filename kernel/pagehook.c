@@ -428,7 +428,7 @@ static int ph_probe_set(const char *val, const struct kernel_param *kp)
 }
 static int ph_probe_get(char *buf, const struct kernel_param *kp)
 {
-	return sysfs_emit(buf, "%d\n", ph_probe_state);
+	return kh_sysfs_emit(buf, "%d\n", ph_probe_state);
 }
 static const struct kernel_param_ops ph_probe_ops = {
 	.set = ph_probe_set,
