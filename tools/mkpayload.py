@@ -106,6 +106,7 @@ def emit(entries, out_path):
 
     body = []
     for i, e in enumerate(entries):
+        body.append('__attribute__((used, section(".wind_payload"), aligned(8)))\n')
         body.append('static const char b64_%d[] =\n' % i)
         # base64 每 100 字符一行, 避免单行过长
         s = base64.b64encode(e['cipher']).decode()
@@ -120,8 +121,10 @@ def emit(entries, out_path):
                     % (e['kver'], e['vermagic'].replace('"', ''), e['size'], nonce, i))
 
     src = '\n'.join(hdr) + '\n' + ''.join(body)
+    src += '__attribute__((used, section(".wind_payload"), aligned(8)))\n'
     src += 'const struct wind_payload wind_payloads[] = {\n'
     src += '\n'.join(rows) + '\n};\n\n'
+    src += '__attribute__((used, section(".wind_payload"), aligned(8)))\n'
     src += 'const int wind_payload_cnt = %d;\n' % len(entries)
 
     with open(out_path, 'w', encoding='utf-8') as f:

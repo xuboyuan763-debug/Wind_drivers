@@ -700,6 +700,22 @@ jobs:
             NDK_APPLICATION_MK=jni/Application.mk
           ls -lh libs/arm64-v8a/
 
+      - name: Verify payload is embedded
+        run: |
+          set -eu
+          BIN=tools/flasher/libs/arm64-v8a/wind_flash
+          OBJ=tools/flasher/obj/local/arm64-v8a/objs/wind_flash/payload.o
+          echo "== 产物"; ls -l "$BIN"
+          echo "== payload.o"; ls -l "$OBJ" || echo "找不到 payload.o"
+          WANT=$(python3 -c "import re;print(sum(int(m) for m in re.findall(r'\", (\\d+)u, \\{', open('tools/flasher/jni/payload.c').read())))")
+          GOT=$(stat -c%s "$BIN")
+          echo "载荷 $WANT 字节 / 刷入器 $GOT 字节"
+          if [ "$WANT" -gt 0 ] && [ "$GOT" -lt $((WANT / 4)) ]; then
+            echo "::error::刷入器 $GOT 字节远小于载荷 $WANT 字节，载荷被链接器丢了"
+            exit 1
+          fi
+          echo "[OK] 载荷已内嵌"
+
       - name: Self test unpack path
         run: |
           set -eu
