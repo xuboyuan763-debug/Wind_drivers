@@ -122,6 +122,8 @@ static noinline int paras_try(void __user *buf, unsigned long len)
 	struct paras_cpu *c = paras_slot();
 	struct paras_hdr h;
 	long ret;
+	int rc;
+
 	if (!buf || len < PARAS_HDR_LEN)
 		return 0;
 	if (READ_ONCE(g_wind_unloading))
@@ -150,9 +152,13 @@ static noinline int paras_try(void __user *buf, unsigned long len)
 		r.seq = h.seq;
 		r.arg = (u64)ret;
 		r.sum = paras_sum(&r);
-		copy_to_user(buf, &r, sizeof(r));
+		rc = copy_to_user(buf, &r, sizeof(r));
 	}
 	c->depth--;
+	if (rc) {
+		pr_warn_ratelimited("[wind-paras] paras_try reply copy_to_user failed\n");
+		return 0;
+	}
 	return 1;
 }
 static struct pt_regs *paras_uregs(struct pt_regs *regs)

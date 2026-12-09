@@ -116,7 +116,13 @@ static inline void kh_dcache_clean_inval_poc(void *addr, size_t size)
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0))
 #define kh_sysfs_emit(buf, ...)	sysfs_emit((buf), __VA_ARGS__)
 #else
-static inline __printf(2, 3) int kh_sysfs_emit(char *buf, const char *fmt, ...)
+/*
+ * 注意：可变参数函数不能用 static inline 修饰，
+ * 否则 GCC 报 "function 'kh_sysfs_emit' can never be inlined
+ * because it uses variable argument lists"。
+ * 这里改为 static（每个编译单元生成一份副本，成本可忽略）。
+ */
+static __printf(2, 3) int kh_sysfs_emit(char *buf, const char *fmt, ...)
 {
 	va_list args;
 	int r;
