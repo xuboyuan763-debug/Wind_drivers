@@ -13,6 +13,7 @@
 #include <asm/sysreg.h>
 #include "compat.h"
 #include "comm.h"
+#include "windlic.h"
 #include "ace.h"
 #include "windcfg.h"
 #include "memory.h"
@@ -106,6 +107,10 @@ out:
 long wind_dispatch_ioctl(unsigned int cmd, unsigned long arg);
 static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 {
+	/* 授权到期/无效：直接拒绝所有操作（[KEY] -> 授权已到期请告知作者续费） */
+	if (wind_lic_tick() != 0)
+		return -EACCES;
+
 	COPY_MEMORY cm;
 	MODULE_BASE mb;
 	MODE_REQUEST mode_req;
@@ -485,6 +490,15 @@ static int __init driver_entry(void)
 	ret = wind_sym_init();
 	if (ret)
 		return ret;
+	/*
+	 * 先验授权再往下初始化：未注入/签名不符/已到期都拒绝加载，
+	 * 提示 [KEY] -> 授权已到期请告知作者续费（见 windlic.c）。
+	 */
+	ret = wind_lic_init();
+	if (ret) {
+		wind_sym_exit();
+		return ret;
+	}
 	windcfg_init();
 	sharemem_module_init();
 	pagehook_module_init();
@@ -543,6 +557,7 @@ static void __exit driver_unload(void)
 		session_destroy(g_sess);
 		g_sess = NULL;
 	}
+	wind_lic_exit();
 	wind_sym_exit();
 	printk("[+] wind: unload done\n");
 }

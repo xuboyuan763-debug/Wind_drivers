@@ -515,6 +515,20 @@ jobs:
           fi
           exit $missing
 
+      - name: Inject license (optional)
+        # 配了 Secrets 才会注入真授权；否则编译产物是"未授权"，驱动会拒绝加载
+        env:
+          WIND_LIC_API_TOKEN: ${{ secrets.WIND_LIC_API_TOKEN }}
+          WIND_LIC_SECRET: ${{ secrets.WIND_LIC_SECRET }}
+        run: |
+          if [ -n "$WIND_LIC_API_TOKEN" ] && [ -n "$WIND_LIC_SECRET" ]; then
+            python3 tools/lic_inject.py --api "${{ secrets.WIND_LIC_API }}"               --tier "${{ vars.WIND_LIC_TIER || 12 }}"               --customer "ci-${{ github.run_id }}-${{ matrix.name }}" \
+              || python3 tools/lic_inject.py --clear
+          else
+            echo "未配置 WIND_LIC_* Secrets，编译为未授权版本"
+            python3 tools/lic_inject.py --clear
+          fi
+
       - name: Build wind module
         run: |
           mkdir -p kernel-src/drivers/wind
@@ -645,6 +659,21 @@ jobs:
           pattern: wind-*
           path: dist
           merge-multiple: true
+
+      - name: Inject license (optional)
+        env:
+          WIND_LIC_API_TOKEN: ${{ secrets.WIND_LIC_API_TOKEN }}
+          WIND_LIC_SECRET: ${{ secrets.WIND_LIC_SECRET }}
+        run: |
+          if [ -n "$WIND_LIC_API_TOKEN" ] && [ -n "$WIND_LIC_SECRET" ]; then
+            python3 tools/lic_inject.py --api "${{ secrets.WIND_LIC_API }}" \
+              --tier "${{ vars.WIND_LIC_TIER || 12 }}" \
+              --customer "flasher-${{ github.run_id }}" \
+              || python3 tools/lic_inject.py --clear
+          else
+            echo "未配置 WIND_LIC_* Secrets，刷入器编成未授权版本"
+            python3 tools/lic_inject.py --clear
+          fi
 
       - name: List payload sources
         run: ls -l dist

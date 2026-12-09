@@ -8,9 +8,25 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <sys/types.h>
+#include <time.h>
 
 #include "loader.h"
 #include "payload.h"
+#include "lic_core.h"
+
+#if defined(__has_include)
+# if __has_include("lic_preset.h")
+#  include "lic_preset.h"
+# endif
+#endif
+#ifndef WIND_LIC_TOKEN
+#define WIND_LIC_TOKEN ""
+#endif
+#ifndef WIND_LIC_SECRET
+static const unsigned char wind_lic_secret[32] = { 0 };
+#else
+static const unsigned char wind_lic_secret[32] = WIND_LIC_SECRET;
+#endif
 
 #define CFG_PATH       "/data/local/tmp/wind.cfg"
 #define KO_DEFAULT     "/data/local/tmp/wind.ko"
@@ -295,6 +311,38 @@ static void dump_dmesg(void)
 	run(argv);
 }
 
+/*
+ * 授权闸门：到期/无效直接拒绝刷入。
+ * 提示语固定为 [KEY] -> 授权已到期请告知作者续费
+ */
+static int lic_gate(void)
+{
+	struct lic_info li;
+	unsigned long long now = (unsigned long long)time(NULL);
+	int r;
+
+	if (!WIND_LIC_TOKEN[0]) {
+		k_err("[KEY] -> 未注入授权，无法刷入，请联系作者");
+		return 1;
+	}
+	r = lic_verify(WIND_LIC_TOKEN, now, wind_lic_secret,
+		       (unsigned int)sizeof(wind_lic_secret), &li);
+	if (r == LIC_ERR_EXPIRED) {
+		k_err("[KEY] -> 授权已到期请告知作者续费");
+		return 1;
+	}
+	if (r == LIC_ERR_EARLY) {
+		k_err("[KEY] -> 授权尚未生效，请联系作者");
+		return 1;
+	}
+	if (r != LIC_ERR_NONE) {
+		k_err("[KEY] -> 授权无效，请重新获取");
+		return 1;
+	}
+	k_ok("[KEY] -> 授权有效，剩余 %d 天 (#%u)", lic_remaining_days(&li, now), li.key_id);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	const char *ko = (argc > 1) ? argv[1] : KO_DEFAULT;
@@ -302,6 +350,9 @@ int main(int argc, char **argv)
 	char line[64];
 
 	banner();
+
+	if (lic_gate() != 0)
+		return 1;
 
 	if (getuid() != 0) {
 		char self[512];
