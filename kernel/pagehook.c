@@ -428,7 +428,15 @@ static int ph_probe_set(const char *val, const struct kernel_param *kp)
 }
 static int ph_probe_get(char *buf, const struct kernel_param *kp)
 {
-	return kh_sysfs_emit(buf, "%d\n", ph_probe_state);
+	/*
+	 * 不用 sysfs_emit：5.8 才有，而 4.19.179+/5.4.103+ 是把它回移植成
+	 * **函数声明**，在 compat.h 里 define 同名宏会把 sysfs.h 的原型展开坏
+	 * （expected ')' / conflicting types for 'scnprintf'，4.19.191 与 5.4.147 踩过）；
+	 * 换成 variadic static inline 包装又会被 gcc 拒（can never be inlined，
+	 * 4.19.113 踩过）。param get 的 buf 恒为一页，scnprintf 语义与之等价、
+	 * 4.9 起就有，直接调用，两类问题一起消失。
+	 */
+	return scnprintf(buf, PAGE_SIZE, "%d\n", ph_probe_state);
 }
 static const struct kernel_param_ops ph_probe_ops = {
 	.set = ph_probe_set,

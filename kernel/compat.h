@@ -101,38 +101,6 @@ static inline void kh_dcache_clean_inval_poc(void *addr, size_t size)
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)) && !defined(kunmap_local)
 #define kunmap_local(addr)	kunmap_atomic(addr)
 #endif
-/*
- * sysfs_emit()：5.8 才有，但稳定分支已经回移植 ——
- *   4.19.179+ / 4.14.300+ / 4.9.320+ / 5.4.103+ / 5.10.2+ / 5.15.2+
- * 这些树的 include/linux/sysfs.h 给出的是**函数声明**（不是宏），
- * 所以 `!defined(sysfs_emit)` 恒为真。在此 define 同名宏后，
- * 随后 #include <linux/module.h> 触发的 sysfs.h 原型会被宏展开成
- *     int scnprintf((buf), PAGE_SIZE, const char *fmt, ...);
- * → expected ')' / format argument not a string type /
- *   conflicting types for 'scnprintf'。process.c、memory.c 首行包含 compat.h
- * 即中招（4.19.191、5.4.147 均编译失败）。
- * 结论：不碰内核符号名，改为自己的包装 kh_sysfs_emit()。
- */
-#if (LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0))
-#define kh_sysfs_emit(buf, ...)	sysfs_emit((buf), __VA_ARGS__)
-#else
-/*
- * 注意：可变参数函数不能用 static inline 修饰，
- * 否则 GCC 报 "function 'kh_sysfs_emit' can never be inlined
- * because it uses variable argument lists"。
- * 这里改为 static（每个编译单元生成一份副本，成本可忽略）。
- */
-static __printf(2, 3) int kh_sysfs_emit(char *buf, const char *fmt, ...)
-{
-	va_list args;
-	int r;
-	va_start(args, fmt);
-	r = vscnprintf(buf, PAGE_SIZE, fmt, args);
-	va_end(args);
-	return r;
-}
-#endif
-
 #if defined(PTE_ADDR_MASK)
 #define KH_PTE_PA_MASK	((pteval_t)PTE_ADDR_MASK)
 #elif defined(PTE_ADDR_LOW) && defined(PTE_ADDR_HIGH)
