@@ -99,6 +99,11 @@ static inline void kh_dcache_clean_inval_poc(void *addr, size_t size)
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 11, 0)) && !defined(kunmap_local)
 #define kunmap_local(addr)	kunmap_atomic(addr)
 #endif
+/* sysfs_emit() 是 5.8 才有的；4.x 的 param get 回调 buf 同样是一页 */
+#if (LINUX_VERSION_CODE < KERNEL_VERSION(5, 8, 0)) && !defined(sysfs_emit)
+#define sysfs_emit(buf, ...)	scnprintf((buf), PAGE_SIZE, __VA_ARGS__)
+#endif
+
 #if defined(PTE_ADDR_MASK)
 #define KH_PTE_PA_MASK	((pteval_t)PTE_ADDR_MASK)
 #elif defined(PTE_ADDR_LOW) && defined(PTE_ADDR_HIGH)
