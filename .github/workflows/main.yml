@@ -336,6 +336,7 @@ jobs:
             --enable CONFIG_PERF_EVENTS \
             --enable CONFIG_HW_BREAKPOINT \
             --enable CONFIG_MISC_DEVICES \
+            --enable CONFIG_MODVERSIONS \
             --disable CONFIG_AUTOFDO_CLANG \
             --enable CONFIG_DEBUG_INFO_BTF \
             --enable CONFIG_DEBUG_INFO_BTF_MODULES \
