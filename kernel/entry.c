@@ -428,14 +428,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return ks_api_touch_status((void __user *)arg);
 	case OP_TOUCH_V2:
 		return ks_api_touch_v2((void __user *)arg);
-	case OP_KSGYRO_SETUP:
-		return ks_api_ksgyro_setup((void __user *)arg);
-	case OP_KSGYRO_MOTION:
-		return ks_api_ksgyro_motion((void __user *)arg);
-	case OP_KSGYRO_GET:
-		return ks_api_ksgyro_get((void __user *)arg);
-	case OP_KSGYRO_DISABLE:
-		return ks_api_ksgyro_disable();
 	case OP_UDP_INIT:
 		return ks_api_udp_init((void __user *)arg);
 	case OP_UDP_READ:
