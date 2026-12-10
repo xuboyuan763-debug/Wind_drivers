@@ -570,4 +570,4 @@ MODULE_DESCRIPTION("Wind Linux driver - kernel driver for all devices.");
 MODULE_LICENSE("GPL");
 MODULE_AUTHOR("川上富江Tomie");
 MODULE_AUTHOR("TomieNian-阿念");
-MODULE_VERSION("2026.11");
+MODULE_VERSION("2026.12-ioctl");
