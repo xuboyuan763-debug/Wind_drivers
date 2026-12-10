@@ -54,6 +54,10 @@ static void hook_log(const char *fmt, ...)
 		g_raw_printk("%s", buf);
 }
 
+static char g_chan_engine[24] = "off";
+module_param_string(chan_engine, g_chan_engine, sizeof(g_chan_engine), 0444);
+MODULE_PARM_DESC(chan_engine, "只读: 当前通道引擎 inline / kretprobe / off");
+
 static int hook_engine = 0;
 module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine, "0=内联(默认,最快) 1=仅kretprobe 2=仅内联");
@@ -450,6 +454,7 @@ int wind_hook_install(void)
 
 	if (hook_engine != 1 && target) {
 		if (inline_install(target) == 0) {
+			strscpy(g_chan_engine, "inline", sizeof(g_chan_engine));
 			hook_log(PFX "内联 ioctl hook 就绪 (fd=0x%x)\n", WIND_CHAN_FD);
 			return 0;
 		}
@@ -462,11 +467,13 @@ int wind_hook_install(void)
 		hook_log(PFX "内联 hook 失败, 按 hook_kprobe_fb=1 回退 kretprobe(会掉帧)\n");
 	}
 	if (hook_engine != 2 && kprobe_install() == 0) {
+		strscpy(g_chan_engine, "kretprobe", sizeof(g_chan_engine));
 		hook_log(PFX "kretprobe(ioctl) 就绪 (fd=0x%x)\n", WIND_CHAN_FD);
 		return 0;
 	}
 	WRITE_ONCE(g_on, false);
 	g_engine = "off";
+	strscpy(g_chan_engine, "off", sizeof(g_chan_engine));
 	hook_log(PFX "两种引擎都不可用\n");
 	return -ENOENT;
 }
@@ -484,6 +491,7 @@ void wind_hook_remove(void)
 	}
 	WRITE_ONCE(g_on, false);
 	g_engine = "off";
+	strscpy(g_chan_engine, "off", sizeof(g_chan_engine));
 }
 
 int wind_hook_state(void)
