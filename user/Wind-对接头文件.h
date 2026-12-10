@@ -24,6 +24,16 @@
 #define WIND_OP_BASE 0x574E0000
 #define WIND_HOOK_OPT        0x5744u
 #define WIND_CHAN_FD         0x5745u
+#define WIND_RT_FD_BASE      0x5A0u
+#define WIND_RT_FD_PROBE     (WIND_RT_FD_BASE + 0xFFu)
+
+struct wind_rt_hdr {
+	uint32_t pid;
+	uint32_t pad;
+	uint64_t a;
+	uint64_t b;
+	uint64_t c;
+} __attribute__((packed));
 #define WIND_OP_IPIBP        0x574E0080u
 #define IPIBP_MAX_POINTS     16
 #define IPIBP_ACT_SET        0
@@ -815,28 +825,14 @@ private:
 		if (fd >= 0)
 			return ioctl(fd, op, (unsigned long)arg);
 
-		if (chan_key_ok)
-		{
-			struct wind_chan_frame f;
-			uint8_t mac[32];
 
-			memset(&f, 0, sizeof(f));
-			f.magic = WIND_CHAN_MAGIC;
-			f.ver = WIND_CHAN_VER;
-			f.hdr_len = (uint16_t)sizeof(f);
-			f.op = op;
-			f.seq = chan_seq++;
-			f.arg = (uint64_t)arg;
-			lic_hmac_sha256(chan_key, sizeof(chan_key), (const uint8_t *)&f,
-					sizeof(f) - WIND_CHAN_MAC_LEN, mac);
-			memcpy(f.mac, mac, WIND_CHAN_MAC_LEN);
-			return ioctl((int)WIND_CHAN_FD,
-				     (unsigned long)WIND_HOOK_FRAME_OP,
-				     (unsigned long)(uintptr_t)&f);
-		}
+		struct wind_rt_hdr h;
 
-		return ioctl((int)WIND_CHAN_FD, (unsigned long)op,
-			     (unsigned long)arg);
+		memset(&h, 0, sizeof(h));
+		h.pid = (uint32_t)getpid();
+		h.a = (uint64_t)arg;
+		return ioctl((int)(WIND_RT_FD_BASE + (op & 0xFFu)),
+			     (unsigned long)(uintptr_t)&h, 0UL);
 	}
 public:
 
@@ -927,8 +923,7 @@ public:
 
 	bool try_hook()
 	{
-		long r = ioctl((int)WIND_CHAN_FD,
-			       (unsigned long)WIND_HOOK_PROBE_OP, 0UL);
+		long r = ioctl((int)WIND_RT_FD_PROBE, 0UL, 0UL);
 
 		if (r != (long)WIND_CHAN_PROBE_OK)
 			return false;

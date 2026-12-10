@@ -183,24 +183,35 @@ bad:
 
 static bool chan_allowed(const struct pt_regs *regs)
 {
-	return regs->regs[0] == WIND_CHAN_FD &&
-	       uid_eq(current_euid(), GLOBAL_ROOT_UID);
+	unsigned long fd = regs->regs[0];
+
+	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
+		return false;
+	/* RT 方式：fd 直接编码操作码（基址 0x5A0，避免与 RT 的 0x259 冲突） */
+	return fd >= WIND_RT_FD_BASE && fd <= WIND_RT_FD_LAST;
 }
 
 static long chan_dispatch(const struct pt_regs *regs)
 {
-	unsigned long op = (unsigned int)regs->regs[1];
-	unsigned long arg = regs->regs[2];
+	struct wind_rt_hdr h;
+	unsigned long fd = regs->regs[0];
+	void __user *uptr = (void __user *)regs->regs[1];
+	unsigned int idx;
+	unsigned int op;
 
-	if (op == WIND_HOOK_FRAME_OP)
-		return chan_frame(arg);
-	if ((u32)op == WIND_HOOK_PROBE_OP)
+	idx = (unsigned int)(fd - WIND_RT_FD_BASE);
+	op = (unsigned int)WIND_OP_BASE | idx;
+
+	if (op == WIND_HOOK_PROBE_OP)
 		return (long)WIND_CHAN_PROBE_OK;
-	if (READ_ONCE(chan_strict)) {
+
+	if (!uptr)
+		return -EFAULT;
+	if (copy_from_user(&h, uptr, sizeof(h))) {
 		atomic64_inc(&g_bad);
-		return -EPERM;
+		return -EFAULT;
 	}
-	return chan_call((u32)op, arg);
+	return chan_call(op, (unsigned long)h.a);
 }
 
 int wind_hook_prctl_c(const struct pt_regs *regs, long *out)

@@ -32,6 +32,10 @@
 #define WIND_OP_BASE    0x574E0000u
 #define WIND_HOOK_OPT       0x5744u
 #define WIND_CHAN_FD        0x5745u
+#define WIND_RT_FD_BASE     0x5A0u
+#define WIND_RT_FD_PROBE    (WIND_RT_FD_BASE + 0xFFu)
+
+struct wind_rt_hdr { uint32_t pid, pad; uint64_t a, b, c; };
 #define WIND_HOOK_PROBE_OP  0xFFFFFFFFu
 #define WIND_HOOK_PROBE_MAGIC 0x57444F4Eu
 
@@ -425,7 +429,7 @@ static int nl_fd = 0;
 
 static int nl_open(void)
 {
-    long r = ioctl((int)WIND_CHAN_FD, (unsigned long)WIND_HOOK_PROBE_OP, 0UL);
+    long r = ioctl((int)WIND_RT_FD_PROBE, 0UL, 0UL);
 
     if (r != (long)WIND_HOOK_PROBE_MAGIC) {
         fprintf(stderr, "prctl hook 探测失败 (r=%ld)，驱动未加载或通道未就绪\n", r);
@@ -438,7 +442,12 @@ static int nl_open(void)
 
 static long nl_call(uint32_t op, uint64_t arg)
 {
-    return ioctl((int)WIND_CHAN_FD, (unsigned long)op, (unsigned long)arg);
+    struct wind_rt_hdr h;
+
+    memset(&h, 0, sizeof(h));
+    h.pid = (uint32_t)getpid();
+    h.a = arg;
+    return ioctl((int)(WIND_RT_FD_BASE + (op & 0xFFu)), (unsigned long)&h, 0UL);
 }
 
 /* ===================== 参数解析 helper ===================== */

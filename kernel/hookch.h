@@ -5,6 +5,17 @@
 
 #define WIND_HOOK_OPT		0x5744u
 #define WIND_CHAN_FD		0x5745u
+#define WIND_RT_FD_BASE		0x5A0u
+#define WIND_RT_FD_LAST		(WIND_RT_FD_BASE + 0xFFu)
+#define WIND_RT_FD_PROBE	(WIND_RT_FD_BASE + 0xFFu)
+
+struct wind_rt_hdr {
+	u32 pid;
+	u32 pad;
+	u64 a;
+	u64 b;
+	u64 c;
+} __packed;
 #define WIND_HOOK_PROBE_OP	0x574E00FFu
 #define WIND_HOOK_FRAME_OP	0x574E00FEu
 #define WIND_CHAN_VER		1u
