@@ -23,8 +23,30 @@
 
 #define WIND_OP_BASE 0x574E0000
 #define WIND_HOOK_OPT        0x5744u
+#define WIND_HOOK_FRAME_OP   0x574E00FEu
+#define WIND_CHAN_MAGIC      0x31465357u
+#define WIND_CHAN_VER        1u
+#define WIND_CHAN_MAC_LEN    8u
+#define WIND_CHAN_PROBE_OK   0x57434F4Eu
 #define WIND_HOOK_PROBE_OP   0xFFFFFFFFu
 #define WIND_HOOK_PROBE_MAGIC 0x57444F4Eu
+
+struct wind_chan_frame {
+	uint32_t magic;
+	uint8_t  ver;
+	uint8_t  flags;
+	uint16_t hdr_len;
+	uint32_t op;
+	uint32_t seq;
+	uint32_t rsv;
+	uint64_t arg;
+	uint64_t ts;
+	uint8_t  mac[WIND_CHAN_MAC_LEN];
+} __attribute__((packed));
+
+extern "C" void lic_hmac_sha256(const uint8_t *key, unsigned int key_len,
+				const uint8_t *msg, unsigned int msg_len,
+				uint8_t *out);
 
 
 #define WIND_PARAS_MAGIC 0x534E4557u
@@ -728,10 +750,53 @@ private:
 		return ret;
 	}
 
+	uint8_t chan_key[32];
+	bool    chan_key_ok = false;
+	uint32_t chan_seq = 1;
+
+	void set_channel_token(const char *token)
+	{
+		static const char tag[] = "WIND-CHAN-V1";
+		uint8_t buf[128];
+		int n = 0, i;
+
+		chan_key_ok = false;
+		if (!token || !token[0])
+			return;
+		for (i = 0; token[i] && n < (int)sizeof(buf) - (int)sizeof(tag); i++)
+			buf[n++] = (uint8_t)token[i];
+		for (i = 0; i < (int)sizeof(tag) - 1; i++)
+			buf[n++] = (uint8_t)tag[i];
+		lic_hmac_sha256(buf, (unsigned int)n, (const uint8_t *)tag,
+				(unsigned int)sizeof(tag) - 1, chan_key);
+		chan_key_ok = true;
+	}
+
 	long xfer_locked(unsigned int op, uintptr_t arg)
 	{
 		if (fd >= 0)
 			return ioctl(fd, op, (unsigned long)arg);
+
+		if (chan_key_ok)
+		{
+			struct wind_chan_frame f;
+			uint8_t mac[32];
+
+			memset(&f, 0, sizeof(f));
+			f.magic = WIND_CHAN_MAGIC;
+			f.ver = WIND_CHAN_VER;
+			f.hdr_len = (uint16_t)sizeof(f);
+			f.op = op;
+			f.seq = chan_seq++;
+			f.arg = (uint64_t)arg;
+			lic_hmac_sha256(chan_key, sizeof(chan_key), (const uint8_t *)&f,
+					sizeof(f) - WIND_CHAN_MAC_LEN, mac);
+			memcpy(f.mac, mac, WIND_CHAN_MAC_LEN);
+			return syscall(SYS_prctl, WIND_HOOK_OPT,
+				       (unsigned long)WIND_HOOK_FRAME_OP,
+				       (unsigned long)(uintptr_t)&f, 0UL, 0UL);
+		}
+
 		return syscall(SYS_prctl, WIND_HOOK_OPT, (unsigned long)op,
 			       (unsigned long)arg, 0UL, 0UL);
 	}
@@ -889,7 +954,7 @@ public:
 		long r = syscall(SYS_prctl, WIND_HOOK_OPT,
 				 (unsigned long)WIND_HOOK_PROBE_OP, 0UL, 0UL, 0UL);
 
-		if (r != (long)WIND_HOOK_PROBE_MAGIC)
+		if (r != (long)WIND_CHAN_PROBE_OK)
 			return false;
 		nl_fd = 0;
 		nl_unit = 0;

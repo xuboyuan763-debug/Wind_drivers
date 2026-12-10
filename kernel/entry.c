@@ -511,6 +511,8 @@ static int __init driver_entry(void)
 		wind_sym_exit();
 		return ret;
 	}
+	printk(KERN_INFO "wind: hook engine=%s state=%d strict=%d\n",
+	       wind_hook_engine(), wind_hook_state(), 0);
 	if (windcfg_hide_driver_on())
 		wind_modhide_init();
 	ks_api_init();

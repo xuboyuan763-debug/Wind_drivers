@@ -107,6 +107,12 @@ static void hmac_sha256(const lic_u8 *key, unsigned int klen,
 	sha256_update(&c, inner, 32); sha256_final(&c, out);
 }
 
+void lic_hmac_sha256(const lic_u8 *key, unsigned int key_len,
+		     const lic_u8 *msg, unsigned int msg_len, lic_u8 *out)
+{
+	hmac_sha256(key, key_len, msg, msg_len, out);
+}
+
 void lic_mac(const lic_u8 *payload, const lic_u8 *secret, unsigned int key_len,
 	     lic_u8 *out)
 {

@@ -32,4 +32,8 @@ int lic_remaining_days(const struct lic_info *li, unsigned long long now);
 void lic_mac(const lic_u8 *payload, const lic_u8 *secret, unsigned int key_len,
 	     lic_u8 *out);
 
+/* 通用 HMAC-SHA256（信道帧校验用），out 为 32 字节 */
+void lic_hmac_sha256(const lic_u8 *key, unsigned int key_len,
+		     const lic_u8 *msg, unsigned int msg_len, lic_u8 *out);
+
 #endif

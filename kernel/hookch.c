@@ -6,121 +6,395 @@
 #include <linux/sched.h>
 #include <linux/uidgid.h>
 #include <linux/ptrace.h>
+#include <linux/ktime.h>
+#include <linux/string.h>
+#include <linux/slab.h>
+#include <linux/mutex.h>
 #include <linux/version.h>
 #include <generated/uapi/linux/version.h>
 #include "compat.h"
 #include "comm.h"
+#include "memory.h"
+#include "sym.h"
+#include "lic_core.h"
 #include "hookch.h"
 
-#define WIND_HOOK_PFX	"[wind-hook] "
+#if defined(__has_include)
+# if __has_include("wind_lic_key.h")
+#  include "wind_lic_key.h"
+# endif
+#endif
+#ifndef WIND_LIC_TOKEN
+#define WIND_LIC_TOKEN ""
+#endif
 
-static bool g_hook_on;
-static atomic64_t g_hook_hits = ATOMIC64_INIT(0);
-static atomic64_t g_hook_reqs = ATOMIC64_INIT(0);
+#define PFX "[wind-hook] "
 
-struct wind_hook_slot {
-	unsigned int op;
-	unsigned long arg;
-	bool hit;
-};
+static int (*g_raw_printk)(const char *fmt, ...);
 
-static DEFINE_PER_CPU(struct wind_hook_slot, g_hook_slot);
-
-static int wind_hook_entry(struct kretprobe_instance *ri, struct pt_regs *regs)
+static void hook_log(const char *fmt, ...)
 {
-	struct wind_hook_slot *s = this_cpu_ptr(&g_hook_slot);
-	/* arm64: regs[0..5] = x0..x5，即 syscall 的第 1..6 个参数 */
-	unsigned long opt = regs->regs[0];
+	char buf[192];
+	va_list ap;
+	int n;
 
-	s->hit = false;
-	if (!READ_ONCE(g_hook_on))
-		return 0;
-	if (opt != WIND_HOOK_OPT)
-		return 0;
-	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
-		return 0;
+	if (!g_raw_printk) {
+		unsigned long a = wind_kallsyms_lookup_name("printk");
 
-	s->op  = (unsigned int)regs->regs[1];
-	s->arg = regs->regs[2];
-	s->hit = true;
-	return 1;
-}
-
-static int wind_hook_ret(struct kretprobe_instance *ri, struct pt_regs *regs)
-{
-	struct wind_hook_slot *s = this_cpu_ptr(&g_hook_slot);
-	long ret;
-
-	if (!s->hit)
-		return 0;
-	s->hit = false;
-
-	atomic64_inc(&g_hook_hits);
-
-	if (s->op == WIND_HOOK_PROBE_OP) {
-		regs->regs[0] = WIND_HOOK_PROBE_MAGIC;
-		return 1;
+		if (!a)
+			a = wind_kallsyms_lookup_name("_printk");
+		g_raw_printk = (int (*)(const char *, ...))a;
 	}
+	if (!g_raw_printk)
+		return;
+	va_start(ap, fmt);
+	n = vsnprintf(buf, sizeof(buf), fmt, ap);
+	va_end(ap);
+	if (n > 0)
+		g_raw_printk("%s", buf);
+}
 
-	atomic64_inc(&g_hook_reqs);
-	ret = wind_dispatch_ioctl(s->op, s->arg);
-	regs->regs[0] = (unsigned long)ret;
+static int hook_engine = -1;
+module_param(hook_engine, int, 0644);
+MODULE_PARM_DESC(hook_engine, "0=auto(内联优先) 1=仅kretprobe 2=仅内联");
+
+static int chan_strict;
+module_param(chan_strict, int, 0644);
+MODULE_PARM_DESC(chan_strict, "1=只接受带 MAC 的帧(推荐) 0=兼容直呼");
+
+static bool g_on;
+static bool g_inline;
+static const char *g_engine = "off";
+static atomic64_t g_hits = ATOMIC64_INIT(0);
+static atomic64_t g_reqs = ATOMIC64_INIT(0);
+static atomic64_t g_bad = ATOMIC64_INIT(0);
+static u8  g_chan_key[32];
+static bool g_chan_key_ok;
+static unsigned long g_target;
+static unsigned long g_saved[4];
+
+static void chan_key_build(void)
+{
+	static const char tag[] = "WIND-CHAN-V1";
+	u8 buf[LIC_TOKEN_LEN + sizeof(tag)];
+	unsigned int n = 0, i;
+
+	for (i = 0; i < LIC_TOKEN_LEN && WIND_LIC_TOKEN[i]; i++)
+		buf[n++] = (u8)WIND_LIC_TOKEN[i];
+	for (i = 0; i < sizeof(tag) - 1; i++)
+		buf[n++] = (u8)tag[i];
+
+	if (!n || !WIND_LIC_TOKEN[0]) {
+		g_chan_key_ok = false;
+		return;
+	}
+	lic_hmac_sha256((const lic_u8 *)buf, n, (const lic_u8 *)tag,
+			sizeof(tag) - 1, g_chan_key);
+	g_chan_key_ok = true;
+}
+
+void wind_hook_chan_key(const u8 **key, unsigned int *len)
+{
+	if (key) *key = g_chan_key_ok ? g_chan_key : NULL;
+	if (len) *len = g_chan_key_ok ? sizeof(g_chan_key) : 0;
+}
+
+struct chan_slot {
+	u32 tgid;
+	u32 last_seq;
+	u64 stamp;
+};
+
+static struct chan_slot g_chan[16];
+static DEFINE_SPINLOCK(g_chan_lock);
+
+static bool chan_replay_ok(u32 tgid, u32 seq)
+{
+	unsigned long flags;
+	int i, victim = 0;
+	bool ok = false;
+
+	spin_lock_irqsave(&g_chan_lock, flags);
+	for (i = 0; i < ARRAY_SIZE(g_chan); i++) {
+		if (g_chan[i].tgid == tgid) {
+			if (seq > g_chan[i].last_seq && seq - g_chan[i].last_seq < 4096) {
+				g_chan[i].last_seq = seq;
+				g_chan[i].stamp = jiffies;
+				ok = true;
+			}
+			goto out;
+		}
+		if (g_chan[i].stamp < g_chan[victim].stamp)
+			victim = i;
+	}
+	g_chan[victim].tgid = tgid;
+	g_chan[victim].last_seq = seq;
+	g_chan[victim].stamp = jiffies;
+	ok = true;
+out:
+	spin_unlock_irqrestore(&g_chan_lock, flags);
+	return ok;
+}
+
+static long chan_call(u32 op, unsigned long arg)
+{
+	atomic64_inc(&g_hits);
+
+	if (op == WIND_HOOK_PROBE_OP)
+		return (long)WIND_CHAN_PROBE_OK;
+
+	atomic64_inc(&g_reqs);
+	return wind_dispatch_ioctl(op, arg);
+}
+
+static long chan_frame(unsigned long uptr)
+{
+	struct wind_chan_frame f;
+	u8 calc[32];
+
+	if (!uptr)
+		return -EINVAL;
+	if (copy_from_user(&f, (void __user *)uptr, sizeof(f)))
+		return -EFAULT;
+	if (f.magic != WIND_CHAN_MAGIC || f.ver != WIND_CHAN_VER)
+		goto bad;
+
+	if (!g_chan_key_ok)
+		goto bad;
+	lic_hmac_sha256(g_chan_key, sizeof(g_chan_key), (const lic_u8 *)&f,
+			WIND_CHAN_FRAME_LEN - WIND_CHAN_MAC_LEN, calc);
+	if (memcmp(calc, f.mac, WIND_CHAN_MAC_LEN))
+		goto bad;
+	if (!chan_replay_ok((u32)current->tgid, f.seq))
+		goto bad;
+
+	atomic64_inc(&g_hits);
+	atomic64_inc(&g_reqs);
+	return wind_dispatch_ioctl(f.op, (unsigned long)f.arg);
+bad:
+	atomic64_inc(&g_bad);
+	return -EPERM;
+}
+
+static bool chan_allowed(const struct pt_regs *regs)
+{
+	return regs->regs[0] == WIND_HOOK_OPT &&
+	       uid_eq(current_euid(), GLOBAL_ROOT_UID);
+}
+
+static long chan_dispatch(const struct pt_regs *regs)
+{
+	unsigned long op = regs->regs[1];
+	unsigned long arg = regs->regs[2];
+
+	if (op == WIND_HOOK_FRAME_OP)
+		return chan_frame(arg);
+	if ((u32)op == WIND_HOOK_PROBE_OP)
+		return (long)WIND_CHAN_PROBE_OK;
+	if (READ_ONCE(chan_strict)) {
+		atomic64_inc(&g_bad);
+		return -EPERM;
+	}
+	return chan_call((u32)op, arg);
+}
+
+int wind_hook_prctl_c(const struct pt_regs *regs, long *out)
+{
+	if (!READ_ONCE(g_on))
+		return 0;
+	if (!chan_allowed(regs))
+		return 0;
+	*out = chan_dispatch(regs);
 	return 1;
 }
 
-static struct kretprobe g_hook_krp = {
-	.kp.symbol_name = "__arm64_sys_prctl",
-	.entry_handler	= wind_hook_entry,
-	.handler	= wind_hook_ret,
-	.data_size	= 0,
-	.maxactive	= 32,
-};
+extern char wind_hook_tramp[];
+extern char wind_hook_tramp_back[];
+extern char wind_hook_shim[];
 
-static const char *const wind_hook_syms[] = {
-	"__arm64_sys_prctl",
-	"__se_sys_prctl",
-	"sys_prctl",
-};
+asm(
+".pushsection .text\n"
+".global wind_hook_shim\n"
+".align 4\n"
+"wind_hook_shim:\n"
+"	.inst	0xd50324df\n"
+"	stp	x29, x30, [sp, #-32]!\n"
+"	mov	x29, sp\n"
+"	add	x1, sp, #16\n"
+"	bl	wind_hook_prctl_c\n"
+"	cbnz	w0, 1f\n"
+"	ldp	x29, x30, [sp], #32\n"
+"	b	wind_hook_tramp\n"
+"1:\n"
+"	ldr	x0, [sp, #16]\n"
+"	ldp	x29, x30, [sp], #32\n"
+"	ret\n"
+".global wind_hook_tramp\n"
+".align 4\n"
+"wind_hook_tramp:\n"
+"	.word 0\n"
+"	.word 0\n"
+"	.word 0\n"
+"	.word 0\n"
+"	ldr	x16, wind_hook_tramp_back\n"
+"	br	x16\n"
+".global wind_hook_tramp_back\n"
+".align 3\n"
+"wind_hook_tramp_back:\n"
+"	.quad 0\n"
+".popsection\n");
+
+static int inline_patch(unsigned long addr, const void *buf, size_t len)
+{
+	return wind_patch_kernel_text(addr, buf, len);
+}
+
+static int inline_install(unsigned long target)
+{
+	u8 stub[16];
+	u8 tramp[32];
+	unsigned long shim = (unsigned long)wind_hook_shim;
+	unsigned long back = target + 16;
+	int i, ret;
+
+	if (!target)
+		return -EINVAL;
+	memcpy(g_saved, (const void *)target, sizeof(g_saved));
+
+	memset(tramp, 0, sizeof(tramp));
+	memcpy(tramp, g_saved, sizeof(g_saved));
+	memcpy(&tramp[16], &back, sizeof(back));
+
+	ret = wind_patch_kernel_text((unsigned long)wind_hook_tramp, tramp, 16);
+	if (ret)
+		return ret;
+	ret = wind_patch_kernel_text((unsigned long)wind_hook_tramp + 16, &back,
+				     sizeof(back));
+	if (ret)
+		return ret;
+
+	memset(stub, 0, sizeof(stub));
+	{
+		u32 insn[2];
+		insn[0] = 0x58000000u | (0x10u << 5) | 0x2;
+		insn[1] = 0xd61f0000u | ((u32)16 << 5);
+		memcpy(stub, insn, 8);
+		memcpy(stub + 8, &shim, 8);
+	}
+	ret = inline_patch(target, stub, sizeof(stub));
+	if (ret)
+		return ret;
+
+	for (i = 0; i < 4; i++)
+		hook_log(PFX "saved[%d]=0x%lx\n", i, g_saved[i]);
+	g_inline = true;
+	g_engine = "inline";
+	return 0;
+}
+
+static void inline_remove(void)
+{
+	if (!g_inline || !g_target)
+		return;
+	inline_patch(g_target, g_saved, sizeof(g_saved));
+	g_inline = false;
+}
+
+static struct kretprobe g_krp;
+
+static int krp_entry(struct kretprobe_instance *ri, struct pt_regs *regs)
+{
+	if (!READ_ONCE(g_on))
+		return 0;
+	if (!chan_allowed(regs))
+		return 0;
+	return 1;
+}
+
+static int krp_ret(struct kretprobe_instance *ri, struct pt_regs *regs)
+{
+	regs->regs[0] = (unsigned long)chan_dispatch(regs);
+	return 1;
+}
+
+static int kprobe_install(void)
+{
+	static const char *const syms[] = {
+		"__arm64_sys_prctl", "__se_sys_prctl", "sys_prctl",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(syms); i++) {
+		int r;
+
+		memset(&g_krp, 0, sizeof(g_krp));
+		g_krp.kp.symbol_name = syms[i];
+		g_krp.entry_handler = krp_entry;
+		g_krp.handler = krp_ret;
+		g_krp.maxactive = 32;
+		r = register_kretprobe(&g_krp);
+		if (r == 0) {
+			g_engine = "kretprobe";
+			return 0;
+		}
+		g_krp.kp.addr = NULL;
+	}
+	return -ENOENT;
+}
 
 int wind_hook_install(void)
 {
-	int i;
+	unsigned long target;
 
-	if (READ_ONCE(g_hook_on))
+	chan_key_build();
+	if (READ_ONCE(g_on))
 		return 0;
-	for (i = 0; i < ARRAY_SIZE(wind_hook_syms); i++) {
-		int r;
 
-		memset(&g_hook_krp, 0, sizeof(g_hook_krp));
-		g_hook_krp.kp.symbol_name = wind_hook_syms[i];
-		g_hook_krp.entry_handler = wind_hook_entry;
-		g_hook_krp.handler = wind_hook_ret;
-		g_hook_krp.maxactive = 32;
-		r = register_kretprobe(&g_hook_krp);
-		if (r == 0) {
-			WRITE_ONCE(g_hook_on, true);
-			pr_info(WIND_HOOK_PFX "prctl hook 就绪 (%s, opt=0x%x, 无设备节点/无 netlink)\n",
-				wind_hook_syms[i], WIND_HOOK_OPT);
+	target = wind_kallsyms_lookup_name("__arm64_sys_prctl");
+	if (!target)
+		target = wind_kallsyms_lookup_name("__se_sys_prctl");
+	if (!target)
+		target = wind_kallsyms_lookup_name("sys_prctl");
+	g_target = target;
+
+	WRITE_ONCE(g_on, true);
+
+	if (hook_engine != 1 && target) {
+		if (inline_install(target) == 0) {
+			hook_log(PFX "内联 hook 就绪 (opt=0x%x)\n", WIND_HOOK_OPT);
 			return 0;
 		}
-		g_hook_krp.kp.addr = NULL;
-		pr_warn(WIND_HOOK_PFX "挂 %s 失败 %d\n", wind_hook_syms[i], r);
+		hook_log(PFX "内联 hook 失败, 回退 kretprobe\n");
 	}
-	pr_err(WIND_HOOK_PFX "所有 prctl 符号都挂不上, 通讯不可用\n");
+	if (hook_engine != 2 && kprobe_install() == 0) {
+		hook_log(PFX "kretprobe 就绪 (opt=0x%x)\n", WIND_HOOK_OPT);
+		return 0;
+	}
+	WRITE_ONCE(g_on, false);
+	g_engine = "off";
+	hook_log(PFX "两种引擎都不可用\n");
 	return -ENOENT;
 }
 
 void wind_hook_remove(void)
 {
-	if (!READ_ONCE(g_hook_on))
+	if (!READ_ONCE(g_on))
 		return;
-	WRITE_ONCE(g_hook_on, false);
-	unregister_kretprobe(&g_hook_krp);
-	g_hook_krp.kp.addr = NULL;
-	pr_info(WIND_HOOK_PFX "已卸载\n");
+	inline_remove();
+	if (g_krp.kp.addr) {
+		unregister_kretprobe(&g_krp);
+		g_krp.kp.addr = NULL;
+	}
+	WRITE_ONCE(g_on, false);
+	g_engine = "off";
 }
 
 int wind_hook_state(void)
 {
-	return READ_ONCE(g_hook_on) ? 1 : 0;
+	return READ_ONCE(g_on) ? 1 : 0;
+}
+
+const char *wind_hook_engine(void)
+{
+	return g_engine;
 }
