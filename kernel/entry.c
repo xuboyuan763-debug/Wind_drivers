@@ -493,6 +493,17 @@ static int __init driver_entry(void)
 		wind_sym_exit();
 		return ret;
 	}
+	/*
+	 * 通道尽早建立：一旦失败就直接返回，此时还没有挂任何 kprobe/调试寄存器，
+	 * 不会留下"加载失败但残留 hook"的状态（那种状态卸载时会崩/重启）。
+	 */
+	ret = wind_hook_install();
+	if (ret) {
+		printk(KERN_ERR "wind: hook 通道失败 %d\n", ret);
+		wind_lic_exit();
+		wind_sym_exit();
+		return ret;
+	}
 	windcfg_init();
 	sharemem_module_init();
 	ipibp_init();
@@ -507,12 +518,6 @@ static int __init driver_entry(void)
 	}
 	if (paras_host[0] && strcmp(paras_host, "off"))
 		paras_init(paras_host);
-	ret = wind_hook_install();
-	if (ret) {
-		printk(KERN_ERR "wind: hook 通道失败 %d\n", ret);
-		wind_sym_exit();
-		return ret;
-	}
 	printk(KERN_INFO "wind: hook engine=%s state=%d strict=%d\n",
 	       wind_hook_engine(), wind_hook_state(), 0);
 	if (windcfg_hide_driver_on())
@@ -536,7 +541,6 @@ static void __exit driver_unload(void)
 	printk("[+] wind: -ace\n");
 	ks_api_exit();
 	printk("[+] wind: -ks\n");
-	ipibp_exit();
 	sharemem_module_exit();
 	pagehook_module_exit();
 	clonebp_module_exit();
@@ -548,6 +552,7 @@ static void __exit driver_unload(void)
 	paras_exit();
 	printk("[+] wind: -paras\n");
 	wind_hook_remove();
+	ipibp_exit();
 	printk("[+] wind: -nl\n");
 	wind_map_cache_purge();
 	printk("[+] wind: -maps\n");

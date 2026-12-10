@@ -244,18 +244,46 @@ static void ipibp_wr_on_cpu(void *info)
 	isb();
 }
 
+static u64 g_mdscr_saved[NR_CPUS];
+static bool g_mdscr_saved_ok[NR_CPUS];
+
 static void ipibp_prime_on_cpu(void *info)
 {
 	u64 mdscr;
+	int cpu = smp_processor_id();
 	(void)info;
 
 	asm volatile("msr osdlr_el1, xzr" ::: "memory");
 	asm volatile("msr oslar_el1, xzr" ::: "memory");
 	isb();
 	mdscr = read_sysreg(mdscr_el1);
+	if (!g_mdscr_saved_ok[cpu]) {
+		g_mdscr_saved[cpu] = mdscr;
+		g_mdscr_saved_ok[cpu] = true;
+	}
 	mdscr |= IPIBP_MDSCR_MDE | IPIBP_MDSCR_KDE;
 	write_sysreg(mdscr, mdscr_el1);
 	isb();
+}
+
+static void ipibp_unprime_on_cpu(void *info)
+{
+	int cpu = smp_processor_id();
+	(void)info;
+
+	if (!g_mdscr_saved_ok[cpu])
+		return;
+	write_sysreg(g_mdscr_saved[cpu], mdscr_el1);
+	isb();
+	g_mdscr_saved_ok[cpu] = false;
+}
+
+static void ipibp_unprime_all(void)
+{
+	int cpu;
+
+	for_each_online_cpu(cpu)
+		smp_call_function_single(cpu, ipibp_unprime_on_cpu, NULL, 1);
 }
 
 static int ipibp_cpu_wr(int cpu, u32 idx, u64 val)
@@ -380,7 +408,6 @@ long ipibp_control(void __user *uarg)
 int ipibp_init(void)
 {
 	memset(&g_pts, 0, sizeof(g_pts));
-	ipibp_prime_all();
 
 	memset(&g_dbg_kp, 0, sizeof(g_dbg_kp));
 	g_dbg_kp.symbol_name = "do_debug_exception";
@@ -399,12 +426,14 @@ void ipibp_exit(void)
 	int i;
 
 	WRITE_ONCE(g_reg, false);
-	for (i = 0; i < IPIBP_MAX_POINTS; i++) {
-		g_pts[i].on = false;
-		(void)ipibp_program(i, false);
-	}
 	if (g_dbg_kp.addr) {
 		unregister_kprobe(&g_dbg_kp);
 		g_dbg_kp.addr = NULL;
 	}
+	for (i = 0; i < IPIBP_MAX_POINTS; i++) {
+		g_pts[i].on = false;
+		(void)ipibp_program(i, false);
+	}
+	ipibp_unprime_all();
+	pr_info(PFX "已清理（断点寄存器与 MDSCR 全部还原）\n");
 }

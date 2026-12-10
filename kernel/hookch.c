@@ -289,6 +289,16 @@ static int inline_install(unsigned long target)
 	ret = inline_patch(target, stub, sizeof(stub));
 	if (ret)
 		return ret;
+	{
+		u8 back_bytes[16];
+
+		memcpy(back_bytes, (const void *)target, sizeof(back_bytes));
+		if (memcmp(back_bytes, stub, sizeof(stub))) {
+			hook_log(PFX "内联回读校验失败, 撤销补丁\n");
+			inline_patch(target, g_saved, sizeof(g_saved));
+			return -EIO;
+		}
+	}
 
 	for (i = 0; i < 4; i++)
 		hook_log(PFX "saved[%d]=0x%lx\n", i, g_saved[i]);
@@ -391,6 +401,8 @@ void wind_hook_remove(void)
 {
 	if (!READ_ONCE(g_on))
 		return;
+	WRITE_ONCE(g_on, false);
+	synchronize_rcu();
 	inline_remove();
 	if (g_krp.kp.addr) {
 		unregister_kretprobe(&g_krp);
