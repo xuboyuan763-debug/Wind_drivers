@@ -174,11 +174,9 @@ static int ask_yn(const char *title, int def)
 	return line[0] == '1';
 }
 
-static const char *kParasArg[]  = { "off", "zygote", "netd", "uring" };
+static const char *kParasArg[]  = { "off", "uring" };
 static const char *kParasName[] = {
 	"PrctlHook",
-	"Zygote寄生",
-	"Netd寄生",
 	"io_uring寄生",
 };
 #define PARAS_CNT ((int)(sizeof(kParasArg) / sizeof(kParasArg[0])))
@@ -188,6 +186,10 @@ static void choose_comm(struct cfg *c)
 	char line[32];
 	int i, v;
 	int cur = (c->paras >= 0 && c->paras < PARAS_CNT) ? c->paras : 0;
+
+	/* 旧配置里 uring=3 / zygote=1 / netd=2，这里统一映射到新菜单 */
+	if (c->paras >= 1 && c->paras <= 3)
+		cur = 1;
 
 	printf(TAG " " K_YEL "通讯：" K_RST);
 	for (i = 0; i < PARAS_CNT; i++) {

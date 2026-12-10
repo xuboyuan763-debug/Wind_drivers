@@ -45,8 +45,6 @@ wind_flash [ko路径]       默认 /data/local/tmp/wind.ko
 | 选项 | 参数 | 说明 |
 |---|---|---|
 | prctl hook（默认） | `paras=off` | 默认，无 fd/无 socket，最隐蔽 |
-| Zygote 寄生 | `paras=zygote` | process_vm_readv/writev |
-| Netd 寄生 | `paras=netd` | sendto/recvfrom |
-| io_uring 寄生 | `paras=uring` | io_uring_enter argp |
+| io_uring 寄生 | `paras=uring` | io_uring_enter argp（唯一保留的寄生载体） |
 
 载入成功后会按通道类型打印五遍「Wind驱动载入操作ok」或「Wind驱动寄生操作ok」。

@@ -54,9 +54,14 @@ static void hook_log(const char *fmt, ...)
 		g_raw_printk("%s", buf);
 }
 
-static int hook_engine = -1;
+static int hook_engine = 0;
 module_param(hook_engine, int, 0644);
-MODULE_PARM_DESC(hook_engine, "0=auto(内联优先) 1=仅kretprobe 2=仅内联");
+MODULE_PARM_DESC(hook_engine, "0=内联(默认,最快) 1=仅kretprobe 2=仅内联");
+
+static int hook_kprobe_fb;
+module_param(hook_kprobe_fb, int, 0644);
+MODULE_PARM_DESC(hook_kprobe_fb,
+	"1=内联失败时回退 kretprobe(会在全系统 prctl 上打断点, 掉帧)");
 
 static int chan_strict;
 module_param(chan_strict, int, 0644);
@@ -364,7 +369,13 @@ int wind_hook_install(void)
 			hook_log(PFX "内联 hook 就绪 (opt=0x%x)\n", WIND_HOOK_OPT);
 			return 0;
 		}
-		hook_log(PFX "内联 hook 失败, 回退 kretprobe\n");
+		if (!READ_ONCE(hook_kprobe_fb)) {
+			hook_log(PFX "内联 hook 失败, 且未开启 kprobe 兜底(hook_kprobe_fb=1)\n");
+			WRITE_ONCE(g_on, false);
+			g_engine = "off";
+			return -ENOENT;
+		}
+		hook_log(PFX "内联 hook 失败, 按 hook_kprobe_fb=1 回退 kretprobe(会掉帧)\n");
 	}
 	if (hook_engine != 2 && kprobe_install() == 0) {
 		hook_log(PFX "kretprobe 就绪 (opt=0x%x)\n", WIND_HOOK_OPT);

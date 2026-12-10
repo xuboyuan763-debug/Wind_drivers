@@ -19,6 +19,7 @@ struct wind_phys_map {
 struct driver_session
 {
 	struct task_struct *task;
+	struct mm_struct *mm_pin;
 	int read_mode;
 	bool bound;
 	spinlock_t lock;

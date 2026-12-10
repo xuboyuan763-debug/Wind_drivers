@@ -1282,17 +1282,49 @@ bool write_physical_address(phys_addr_t pa, const void __user *buffer, size_t si
 }
 static struct mm_struct *session_get_mm(struct driver_session *sess)
 {
-	if (!sess || !sess->task)
+	if (!sess)
+		return NULL;
+	if (sess->mm_pin) {
+		mmget(sess->mm_pin);
+		return sess->mm_pin;
+	}
+	if (!sess->task)
 		return NULL;
 	return kh_get_task_mm(sess->task);
 }
+
+static void session_unpin_mm(struct driver_session *sess)
+{
+	if (sess && sess->mm_pin) {
+		wind_mmput(sess->mm_pin);
+		sess->mm_pin = NULL;
+	}
+}
+static bool wind_tr_range_cached(uintptr_t addr, size_t size)
+{
+	while (size) {
+		phys_addr_t pa;
+		size_t chunk = min(size, (size_t)(PAGE_SIZE - (addr & (PAGE_SIZE - 1))));
+
+		if (!wind_tr_lookup(addr & PAGE_MASK, &pa))
+			return false;
+		addr += chunk;
+		size -= chunk;
+	}
+	return true;
+}
+
 static bool __read_mm(struct mm_struct *mm, uintptr_t addr, void __user *buffer, size_t size, int mode)
 {
+	bool skip_lock;
+
 	if (!mm || !buffer || !size)
 		return false;
 	if (addr + size < addr)
 		return false;
-	kh_mmap_read_lock(mm);
+	skip_lock = (mode == MODE_FAST) && wind_tr_range_cached(addr, size);
+	if (!skip_lock)
+		kh_mmap_read_lock(mm);
 	while (size > 0)
 	{
 		phys_addr_t pa;
@@ -1318,16 +1350,21 @@ static bool __read_mm(struct mm_struct *mm, uintptr_t addr, void __user *buffer,
 		buffer += chunk;
 		size -= chunk;
 	}
-	kh_mmap_read_unlock(mm);
+	if (!skip_lock)
+		kh_mmap_read_unlock(mm);
 	return size == 0;
 }
 static bool __write_mm(struct mm_struct *mm, uintptr_t addr, const void __user *buffer, size_t size, int mode)
 {
+	bool skip_lock;
+
 	if (!mm || !buffer || !size)
 		return false;
 	if (addr + size < addr)
 		return false;
-	kh_mmap_read_lock(mm);
+	skip_lock = (mode == MODE_FAST) && wind_tr_range_cached(addr, size);
+	if (!skip_lock)
+		kh_mmap_read_lock(mm);
 	while (size > 0)
 	{
 		phys_addr_t pa;
@@ -1351,7 +1388,8 @@ static bool __write_mm(struct mm_struct *mm, uintptr_t addr, const void __user *
 		buffer += chunk;
 		size -= chunk;
 	}
-	kh_mmap_read_unlock(mm);
+	if (!skip_lock)
+		kh_mmap_read_unlock(mm);
 	return size == 0;
 }
 static bool wind_self_read(uintptr_t src, void __user *dst, size_t size)
@@ -1430,6 +1468,10 @@ bool read_process_memory(struct driver_session *sess, uintptr_t addr, void __use
 	if (wind_tracing())
 		pr_info("wind: rd mm=%px pgd=%px\n", mm, wind_mm_pgd(mm));
 	result = __read_mm(mm, addr, buffer, size, sess->read_mode);
+	if (!result && sess->read_mode == MODE_FAST) {
+		wind_tr_cache_purge();
+		result = __read_mm(mm, addr, buffer, size, sess->read_mode);
+	}
 	if (wind_tracing())
 		pr_info("wind: rd 完成 result=%d\n", (int)result);
 	wind_mmput(mm);
@@ -1447,6 +1489,10 @@ bool write_process_memory(struct driver_session *sess, uintptr_t addr, const voi
 	if (!mm)
 		return false;
 	result = __write_mm(mm, addr, buffer, size, sess->read_mode);
+	if (!result && sess->read_mode == MODE_FAST) {
+		wind_tr_cache_purge();
+		result = __write_mm(mm, addr, buffer, size, sess->read_mode);
+	}
 	wind_mmput(mm);
 	return result;
 }
@@ -1535,6 +1581,7 @@ void session_bind(struct driver_session *sess, pid_t pid)
 	if (!sess)
 		return;
 	wind_map_cache_purge();
+	session_unpin_mm(sess);
 	if (sess->task) {
 		put_task_struct(sess->task);
 		sess->task = NULL;
@@ -1554,12 +1601,15 @@ void session_bind(struct driver_session *sess, pid_t pid)
 	if (!task)
 		return;
 	sess->task = task;
-	sess->bound = true;
+	sess->mm_pin = kh_get_task_mm(task);
+	sess->bound = sess->mm_pin != NULL;
+	wind_tr_cache_purge();
 }
 void session_destroy(struct driver_session *sess)
 {
 	if (!sess)
 		return;
+	session_unpin_mm(sess);
 	if (sess->task) {
 		put_task_struct(sess->task);
 		sess->task = NULL;

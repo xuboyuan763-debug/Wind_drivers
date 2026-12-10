@@ -61,8 +61,6 @@ enum WIND_MODHIDE_STATE
 enum WIND_PARAS_MODE
 {
 	WIND_PARAS_OFF    = 0,
-	WIND_PARAS_ZYGOTE = 1,
-	WIND_PARAS_NETD   = 2,
 	WIND_PARAS_URING  = 4,
 };
 
@@ -690,10 +688,6 @@ public:
 			return WIND_PARAS_OFF;
 		if (st.host == 4 || st.host == 5)
 			return WIND_PARAS_URING;
-		if (st.host == 2)
-			return WIND_PARAS_NETD;
-		if (st.host == 1 || st.host == 3)
-			return WIND_PARAS_ZYGOTE;
 		return WIND_PARAS_OFF;
 	}
 
@@ -831,72 +825,12 @@ public:
 		if (hooks <= 0)
 			return WIND_PARAS_OFF;
 
-		if (!strncmp(host, "zygote", 6))
-			return WIND_PARAS_ZYGOTE;
-		if (!strncmp(host, "netd", 4))
-			return WIND_PARAS_NETD;
 		if (!strncmp(host, "uring", 5) || !strncmp(host, "all", 3))
 			return WIND_PARAS_URING;
 		return WIND_PARAS_OFF;
 	}
 
-	long xfer_paras_zygote(unsigned int op, uintptr_t arg)
-	{
-		WIND_PARAS_HDR h;
-		struct iovec li, ri;
-		char dummy[64] = {0};
-		long ret;
 
-		wind_paras_fill(h, ++paras_seq, op, (uint64_t)arg);
-
-		li.iov_base = &h;
-		li.iov_len  = sizeof(h);
-		ri.iov_base = dummy;
-		ri.iov_len  = sizeof(dummy);
-
-		ret = syscall(__NR_process_vm_writev, (pid_t)getpid(),
-		              &li, 1UL, &ri, 1UL, 0UL);
-		if (ret != (long)sizeof(h))
-			return -EIO;
-
-		li.iov_base = &h;
-		li.iov_len  = sizeof(h);
-		ri.iov_base = dummy;
-		ri.iov_len  = sizeof(dummy);
-		ret = syscall(__NR_process_vm_readv, (pid_t)getpid(),
-		              &li, 1UL, &ri, 1UL, 0UL);
-		if (ret != (long)sizeof(h))
-			return -EIO;
-
-		return (long)h.arg;
-	}
-
-	long xfer_paras_netd(unsigned int op, uintptr_t arg)
-	{
-		WIND_PARAS_HDR h;
-		struct sockaddr_in sa;
-		long ret;
-
-		if (paras_fd < 0)
-		{
-			paras_fd = socket(AF_INET, SOCK_DGRAM, 0);
-			if (paras_fd < 0)
-				return -errno;
-			memset(&sa, 0, sizeof(sa));
-			sa.sin_family = AF_INET;
-			sa.sin_port = htons(9);
-			sa.sin_addr.s_addr = htonl(0x7F000001u);
-			paras_addr = sa;
-		}
-
-		wind_paras_fill(h, ++paras_seq, op, (uint64_t)arg);
-		sa = paras_addr;
-		ret = sendto(paras_fd, &h, sizeof(h), 0,
-		             (struct sockaddr *)&sa, sizeof(sa));
-		if (ret != (long)sizeof(h))
-			return -errno;
-		return (long)h.arg;
-	}
 
 	long xfer_paras_uring(unsigned int op, uintptr_t arg)
 	{
@@ -918,10 +852,8 @@ public:
 
 		int m = paras_mode();
 
-		if (m == WIND_PARAS_ZYGOTE)
-			return xfer_paras_zygote(op, arg);
-		if (m == WIND_PARAS_NETD)
-			return xfer_paras_netd(op, arg);
+		if (m == WIND_PARAS_URING)
+			return xfer_paras_uring(op, arg);
 		return xfer_impl(op, arg);
 	}
 

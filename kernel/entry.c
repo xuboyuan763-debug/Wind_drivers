@@ -78,7 +78,7 @@ module_param(transport, int, 0644);
 MODULE_PARM_DESC(transport, "1=prctl hook(默认) 0=off(仅符号解析, 不建通道)");
 static char paras_host[16] = "off";
 module_param_string(paras, paras_host, sizeof(paras_host), 0644);
-MODULE_PARM_DESC(paras, "off|zygote|netd|both");
+MODULE_PARM_DESC(paras, "off|uring  (只保留 io_uring 载体)");
 static long handle_batch(struct driver_session *sess, unsigned long arg, bool is_write)
 {
 	BATCH_REQUEST head;
