@@ -348,18 +348,40 @@ static void inline_remove(void)
 
 static struct kretprobe g_krp;
 
+/*
+ * 注意：kretprobe 挂在 __arm64_sys_ioctl 上时，regs->regs[0] 是该函数的第一个
+ * 入参（const struct pt_regs *uregs），不是 syscall 的 fd；必须再解一层。
+ */
+static struct pt_regs *hook_uregs(struct pt_regs *regs)
+{
+	struct pt_regs *ur = (struct pt_regs *)regs->regs[0];
+
+	if (!ur || !user_mode(ur))
+		return NULL;
+	return ur;
+}
+
 static int krp_entry(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
-	if (!READ_ONCE(g_on))
+	struct pt_regs *ur = hook_uregs(regs);
+	u64 *slot = (u64 *)ri->data;
+
+	*slot = 0;
+	if (!READ_ONCE(g_on) || !ur)
 		return 0;
-	if (!chan_allowed(regs))
+	if (!chan_allowed(ur))
 		return 0;
+	*slot = (u64)(uintptr_t)ur;   /* 返回时会话里 regs[0] 已是返回值，必须提前存 */
 	return 1;
 }
 
 static int krp_ret(struct kretprobe_instance *ri, struct pt_regs *regs)
 {
-	regs->regs[0] = (unsigned long)chan_dispatch(regs);
+	struct pt_regs *ur = (struct pt_regs *)(uintptr_t)(*(u64 *)ri->data);
+
+	if (!ur)
+		return 0;
+	regs->regs[0] = (unsigned long)chan_dispatch(ur);
 	return 1;
 }
 
@@ -378,6 +400,7 @@ static int kprobe_install(void)
 		g_krp.entry_handler = krp_entry;
 		g_krp.handler = krp_ret;
 		g_krp.maxactive = 32;
+		g_krp.data_size = sizeof(u64);
 		r = register_kretprobe(&g_krp);
 		if (r == 0) {
 			g_engine = "kretprobe";
@@ -399,6 +422,28 @@ int wind_hook_install(void)
 	target = wind_kallsyms_lookup_name("__arm64_sys_ioctl");
 	if (!target)
 		target = wind_kallsyms_lookup_name("sys_ioctl");
+	if (!target) {
+		/* GKI 上 kallsyms_lookup_name 常不可用：用一次性 kprobe 取地址 */
+		struct kprobe kp;
+
+		memset(&kp, 0, sizeof(kp));
+		kp.symbol_name = "__arm64_sys_ioctl";
+		if (register_kprobe(&kp) == 0) {
+			target = (unsigned long)kp.addr;
+			unregister_kprobe(&kp);
+			hook_log(PFX "kallsyms 不可用, 用 kprobe 取到 __arm64_sys_ioctl=%lx\n",
+				 target);
+		} else {
+			memset(&kp, 0, sizeof(kp));
+			kp.symbol_name = "sys_ioctl";
+			if (register_kprobe(&kp) == 0) {
+				target = (unsigned long)kp.addr;
+				unregister_kprobe(&kp);
+				hook_log(PFX "kallsyms 不可用, 用 kprobe 取到 sys_ioctl=%lx\n",
+					 target);
+			}
+		}
+	}
 	g_target = target;
 
 	WRITE_ONCE(g_on, true);
