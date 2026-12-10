@@ -58,10 +58,10 @@ static int hook_engine = 0;
 module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine, "0=内联(默认,最快) 1=仅kretprobe 2=仅内联");
 
-static int hook_kprobe_fb;
+static int hook_kprobe_fb = 1;
 module_param(hook_kprobe_fb, int, 0644);
 MODULE_PARM_DESC(hook_kprobe_fb,
-	"1=内联失败时回退 kretprobe(会在全系统 prctl 上打断点, 掉帧)");
+	"1=内联失败自动回退 kretprobe(默认, 保证能连; 会有掉帧) 0=不回退");
 
 static int chan_strict;
 module_param(chan_strict, int, 0644);
@@ -249,9 +249,29 @@ asm(
 "	.quad 0\n"
 ".popsection\n");
 
+static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
+{
+	unsigned long page = addr & PAGE_MASK;
+	size_t off = (size_t)(addr & ~PAGE_MASK);
+	int r = wind_force_kernel_page_rw(page, true);
+
+	if (r)
+		return r;
+	memcpy((void *)(page + off), buf, len);
+	wind_flush_kernel_code((void *)page, PAGE_SIZE);
+	(void)wind_force_kernel_page_rw(page, false);
+	return 0;
+}
+
 static int inline_patch(unsigned long addr, const void *buf, size_t len)
 {
-	return wind_patch_kernel_text(addr, buf, len);
+	int r = wind_patch_kernel_text(addr, buf, len);
+
+	if (r) {
+		hook_log(PFX "patch(text) 失败 %d, 改用直接置页可写\n", r);
+		r = forcerw_patch(addr, buf, len);
+	}
+	return r;
 }
 
 static int inline_install(unsigned long target)
