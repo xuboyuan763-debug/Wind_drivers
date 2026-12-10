@@ -176,7 +176,7 @@ static int ask_yn(const char *title, int def)
 
 static const char *kParasArg[]  = { "off", "zygote", "netd", "uring" };
 static const char *kParasName[] = {
-	"Netlink",
+	"PrctlHook",
 	"Zygote寄生",
 	"Netd寄生",
 	"io_uring寄生",

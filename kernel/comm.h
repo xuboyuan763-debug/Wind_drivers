@@ -3,6 +3,8 @@
 #include <linux/types.h>
 extern bool g_wind_unloading;
 #define WIND_OP_BASE 0x574E0000
+#define WIND_HOOK_OPT 0x5744u
+long wind_dispatch_ioctl(unsigned int cmd, unsigned long arg);
 enum OPERATIONS
 {
 	OP_BIND         = WIND_OP_BASE + 0x01,

@@ -16,20 +16,16 @@
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
-#include <linux/netlink.h>
 #include <sys/uio.h>
 #include <netinet/in.h>
 #include <sys/syscall.h>
 
-#ifndef WIND_NL_DEFAULT_UNIT
-#define WIND_NL_DEFAULT_UNIT 29
-#define WIND_NL_UNIT_MIN     29
-#define WIND_NL_UNIT_MAX     35
-#endif
 
 #define WIND_OP_BASE 0x574E0000
+#define WIND_HOOK_OPT        0x5744u
+#define WIND_HOOK_PROBE_OP   0xFFFFFFFFu
+#define WIND_HOOK_PROBE_MAGIC 0x57444F4Eu
 
-#define WIND_NL_MAGIC 0x574E4C31u
 
 #define WIND_PARAS_MAGIC 0x534E4557u
 
@@ -150,13 +146,6 @@ enum READ_MODE
 	MODE_SAFE = 1,
 };
 
-typedef struct _WIND_NL_MSG
-{
-	uint32_t magic;
-	uint32_t op;
-	uint64_t arg;
-	int64_t  result;
-} WIND_NL_MSG, *PWIND_NL_MSG;
 
 typedef struct _COPY_MEMORY
 {
@@ -741,75 +730,10 @@ private:
 
 	long xfer_locked(unsigned int op, uintptr_t arg)
 	{
-		if (nl_fd >= 0)
-		{
-			unsigned char sbuf[NLMSG_HDRLEN + sizeof(WIND_NL_MSG)];
-			unsigned char rbuf[NLMSG_HDRLEN + sizeof(WIND_NL_MSG)];
-			struct nlmsghdr *nlh, *rnlh;
-			struct sockaddr_nl sa;
-			struct iovec iov;
-			struct msghdr msg;
-			WIND_NL_MSG *m;
-			ssize_t n;
-
-			memset(sbuf, 0, sizeof(sbuf));
-			nlh = (struct nlmsghdr *)sbuf;
-			nlh->nlmsg_len = NLMSG_LENGTH(sizeof(WIND_NL_MSG));
-			nlh->nlmsg_seq = ++nl_seq;
-			nlh->nlmsg_pid = 0;
-
-			m = (WIND_NL_MSG *)NLMSG_DATA(nlh);
-			m->magic = WIND_NL_MAGIC;
-			m->op = op;
-			m->arg = (uint64_t)arg;
-			m->result = 0;
-
-			memset(&sa, 0, sizeof(sa));
-			sa.nl_family = AF_NETLINK;
-			iov.iov_base = sbuf;
-			iov.iov_len = nlh->nlmsg_len;
-			memset(&msg, 0, sizeof(msg));
-			msg.msg_name = &sa;
-			msg.msg_namelen = sizeof(sa);
-			msg.msg_iov = &iov;
-			msg.msg_iovlen = 1;
-
-			if (sendmsg(nl_fd, &msg, 0) < 0)
-				return -errno;
-
-			n = recv(nl_fd, rbuf, sizeof(rbuf), MSG_DONTWAIT);
-			if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
-			{
-				for (int attempt = 0; attempt < 2; attempt++)
-				{
-					struct pollfd pfd;
-					int pr;
-
-					pfd.fd = nl_fd;
-					pfd.events = POLLIN;
-					pfd.revents = 0;
-					pr = poll(&pfd, 1, 50);
-					if (pr > 0)
-					{
-						n = recv(nl_fd, rbuf, sizeof(rbuf), MSG_DONTWAIT);
-						break;
-					}
-					if (pr < 0 && errno != EINTR)
-						return -errno;
-				}
-			}
-			if (n < (ssize_t)(NLMSG_HDRLEN + sizeof(WIND_NL_MSG)))
-				return (n < 0) ? -errno : -ETIMEDOUT;
-
-			rnlh = (struct nlmsghdr *)rbuf;
-			if (rnlh->nlmsg_len < NLMSG_LENGTH(sizeof(WIND_NL_MSG)))
-				return -EBADMSG;
-			m = (WIND_NL_MSG *)NLMSG_DATA(rnlh);
-			if (m->magic != WIND_NL_MAGIC)
-				return -EBADMSG;
-			return (long)m->result;
-		}
-		return ioctl(fd, op, arg);
+		if (fd >= 0)
+			return ioctl(fd, op, (unsigned long)arg);
+		return syscall(SYS_prctl, WIND_HOOK_OPT, (unsigned long)op,
+			       (unsigned long)arg, 0UL, 0UL);
 	}
 public:
 
@@ -943,9 +867,11 @@ public:
 		return xfer_impl(op, (uintptr_t)arg);
 	}
 
-	explicit c_wind(int unit = WIND_NL_DEFAULT_UNIT)
+	explicit c_wind(int unit = 0)
 	{
+		(void)unit;
 		fd = -1;
+		nl_fd = -1;
 		nl_unit = -1;
 		bound = false;
 		nl_seq = 0;
@@ -954,41 +880,19 @@ public:
 		frame_.attach(this);
 		snap_.attach(this);
 
-		if (unit <= 0)
-		{
-			for (int u = WIND_NL_UNIT_MIN; u <= WIND_NL_UNIT_MAX; ++u)
-			{
-				if (try_unit(u))
-					break;
-			}
-			if (nl_fd < 0)
-				printf("[ - ] netlink 探测 %d..%d 全部失败, 请确认已加载\n",
-				       WIND_NL_UNIT_MIN, WIND_NL_UNIT_MAX);
-			return;
-		}
-		if (!try_unit(unit))
-			printf("[ - ] netlink unit=%d 不可用: %s\n", unit, strerror(errno));
+		if (!try_hook())
+			printf("[ - ] prctl hook 探测失败, 请确认驱动已加载\n");
 	}
 
-	bool try_unit(int unit)
+	bool try_hook()
 	{
-		struct sockaddr_nl sa;
+		long r = syscall(SYS_prctl, WIND_HOOK_OPT,
+				 (unsigned long)WIND_HOOK_PROBE_OP, 0UL, 0UL, 0UL);
 
-		int fd = socket(AF_NETLINK, SOCK_RAW, unit);
-
-		if (fd < 0)
+		if (r != (long)WIND_HOOK_PROBE_MAGIC)
 			return false;
-		memset(&sa, 0, sizeof(sa));
-		sa.nl_family = AF_NETLINK;
-		sa.nl_pid = (uint32_t)getpid();
-		if (bind(fd, (struct sockaddr *)&sa, sizeof(sa)) < 0 &&
-		    errno != EADDRINUSE)
-		{
-			close(fd);
-			return false;
-		}
-		nl_fd = fd;
-		nl_unit = unit;
+		nl_fd = 0;
+		nl_unit = 0;
 		return true;
 	}
 
@@ -1016,15 +920,13 @@ public:
 			xfer_locked(OP_UNBIND, 0);
 		if (fd >= 0)
 			close(fd);
-		if (nl_fd >= 0)
-			close(nl_fd);
 		pthread_mutex_destroy(&mtx);
 	}
 
-	bool ok() const { return fd > 0 || nl_fd > 0; }
+	bool ok() const { return fd > 0 || nl_fd >= 0; }
 	bool is_bound() const { return bound; }
 	pid_t target_pid() const { return pid; }
-	int netlink_unit() const { return nl_unit; }
+	int hook_state() const { return nl_fd >= 0 ? 1 : 0; }
 
 	bool initialize(pid_t target)
 	{
@@ -1534,7 +1436,7 @@ public:
 		std::atomic<bool> run_;
 	};
 
-	static c_wind &instance(pid_t target = 0, int unit = WIND_NL_DEFAULT_UNIT)
+	static c_wind &instance(pid_t target = 0, int unit = 0)
 	{
 		static c_wind inst(unit);
 

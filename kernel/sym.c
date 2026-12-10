@@ -53,19 +53,6 @@ typedef int (*misc_register_fn)(struct miscdevice *);
 typedef void (*misc_deregister_fn)(struct miscdevice *);
 static misc_register_fn g_misc_register = NULL;
 static misc_deregister_fn g_misc_deregister = NULL;
-typedef struct sock *(*netlink_kernel_create_fn)(struct net *, int,
-						 struct netlink_kernel_cfg *);
-typedef struct sock *(*netlink_kernel_create_mod_fn)(struct net *, int,
-						     struct module *,
-						     struct netlink_kernel_cfg *);
-typedef void (*netlink_kernel_release_fn)(struct sock *);
-typedef int (*netlink_unicast_fn)(struct sock *, struct sk_buff *, u32, int);
-typedef struct sk_buff *(*alloc_skb_fn)(unsigned int, gfp_t, int, int);
-static netlink_kernel_create_fn g_netlink_kernel_create = NULL;
-static netlink_kernel_create_mod_fn g_netlink_kernel_create_mod = NULL;
-static netlink_kernel_release_fn g_netlink_kernel_release = NULL;
-static netlink_unicast_fn g_netlink_unicast = NULL;
-static alloc_skb_fn g_alloc_skb = NULL;
 typedef struct perf_event *(*register_user_hw_breakpoint_fn)(struct perf_event_attr *,
 							     perf_overflow_handler_t,
 							     void *, struct task_struct *);
@@ -280,37 +267,6 @@ void wind_misc_deregister(struct miscdevice *misc)
 	if (g_misc_deregister)
 		g_misc_deregister(misc);
 }
-struct sock *wind_netlink_kernel_create(struct net *net, int unit,
-					struct netlink_kernel_cfg *cfg)
-{
-	if (g_netlink_kernel_create)
-		return g_netlink_kernel_create(net, unit, cfg);
-	if (g_netlink_kernel_create_mod)
-		return g_netlink_kernel_create_mod(net, unit, THIS_MODULE, cfg);
-	return NULL;
-}
-void wind_netlink_kernel_release(struct sock *sk)
-{
-	if (g_netlink_kernel_release && sk)
-		g_netlink_kernel_release(sk);
-}
-int wind_netlink_unicast(struct sock *ssk, struct sk_buff *skb, u32 portid, int nonblock)
-{
-	if (!g_netlink_unicast)
-		return -EOPNOTSUPP;
-	return g_netlink_unicast(ssk, skb, portid, nonblock);
-}
-struct sk_buff *wind_alloc_skb(unsigned int size, gfp_t gfp)
-{
-	if (!g_alloc_skb)
-		return NULL;
-	return g_alloc_skb(size, gfp, 0, -1);
-}
-bool wind_netlink_available(void)
-{
-	return (g_netlink_kernel_create || g_netlink_kernel_create_mod) &&
-	       g_netlink_kernel_release && g_netlink_unicast && g_alloc_skb;
-}
 struct perf_event *wind_register_user_hw_breakpoint(struct perf_event_attr *attr,
 						    wind_perf_overflow_handler_t triggered,
 						    void *context, struct task_struct *tsk)
@@ -389,24 +345,11 @@ int wind_sym_init(void)
 	g_copy_to_user_nofault = (copy_to_user_nofault_fn)wind_kprobe_resolve("copy_to_user_nofault");
 	g_misc_register = (misc_register_fn)wind_kprobe_resolve("misc_register");
 	g_misc_deregister = (misc_deregister_fn)wind_kprobe_resolve("misc_deregister");
-	g_netlink_kernel_create = (netlink_kernel_create_fn)wind_kprobe_resolve("netlink_kernel_create");
-	if (!g_netlink_kernel_create)
-		g_netlink_kernel_create_mod = (netlink_kernel_create_mod_fn)
-			wind_kprobe_resolve("__netlink_kernel_create");
-	g_netlink_kernel_release = (netlink_kernel_release_fn)wind_kprobe_resolve("netlink_kernel_release");
-	if (!g_netlink_kernel_release)
-		g_netlink_kernel_release = (netlink_kernel_release_fn)
-			wind_kprobe_resolve("__netlink_kernel_release");
-	g_netlink_unicast = (netlink_unicast_fn)wind_kprobe_resolve("netlink_unicast");
-	g_alloc_skb = (alloc_skb_fn)wind_kprobe_resolve("__alloc_skb");
 	g_kthread_use_mm = (kthread_use_mm_fn)wind_kprobe_resolve("kthread_use_mm");
 	g_kthread_unuse_mm = (kthread_unuse_mm_fn)wind_kprobe_resolve("kthread_unuse_mm");
 	g_kallsyms_lookup_name = (kallsyms_lookup_name_fn)wind_kprobe_resolve("kallsyms_lookup_name");
-	pr_info("wind: sym misc=%px/%px nl=%px/%px/%px/%px skb=%px\n",
-		(void *)g_misc_register, (void *)g_misc_deregister,
-		(void *)g_netlink_kernel_create, (void *)g_netlink_kernel_create_mod,
-		(void *)g_netlink_kernel_release, (void *)g_netlink_unicast,
-		(void *)g_alloc_skb);
+	pr_info("wind: sym misc=%px/%px\n",
+		(void *)g_misc_register, (void *)g_misc_deregister);
 	pr_info("wind: sym use_mm=%px/%px\n",
 		(void *)g_kthread_use_mm, (void *)g_kthread_unuse_mm);
 	if (!g_kthread_use_mm || !g_kthread_unuse_mm)
@@ -450,11 +393,6 @@ void wind_sym_exit(void)
 	g_copy_to_user_nofault = NULL;
 	g_misc_register = NULL;
 	g_misc_deregister = NULL;
-	g_netlink_kernel_create = NULL;
-	g_netlink_kernel_create_mod = NULL;
-	g_netlink_kernel_release = NULL;
-	g_netlink_unicast = NULL;
-	g_alloc_skb = NULL;
 	g_kthread_use_mm = NULL;
 	g_kthread_unuse_mm = NULL;
 }

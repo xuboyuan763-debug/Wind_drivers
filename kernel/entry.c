@@ -20,7 +20,7 @@
 #include "process.h"
 #include "kgsl.h"
 #include "sym.h"
-#include "nlcomm.h"
+#include "hookch.h"
 #include "paras.h"
 #include "clonebp.h"
 #include "pagehook.h"
@@ -75,7 +75,7 @@ module_param_cb(diag, &wind_diag_ops, NULL, 0444);
 MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
 static int transport = 1;
 module_param(transport, int, 0644);
-MODULE_PARM_DESC(transport, "1=netlink(默认) 0=off(仅符号解析, 不建通道)");
+MODULE_PARM_DESC(transport, "1=prctl hook(默认) 0=off(仅符号解析, 不建通道)");
 static char paras_host[16] = "off";
 module_param_string(paras, paras_host, sizeof(paras_host), 0644);
 MODULE_PARM_DESC(paras, "off|zygote|netd|both");
@@ -104,7 +104,6 @@ out:
 	kfree(req);
 	return ret;
 }
-long wind_dispatch_ioctl(unsigned int cmd, unsigned long arg);
 static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 {
 	if (wind_lic_tick() != 0)
@@ -471,7 +470,7 @@ static int __init driver_entry(void)
 	strscpy(g_wind_diag_ph, "-", sizeof(g_wind_diag_ph));
 	strscpy(g_wind_diag_sm, "-", sizeof(g_wind_diag_sm));
 	printk("[+] wind driver_entry");
-	printk(KERN_INFO "wind: build by 川上富江Tomie | rev=p0fix-paras | transport=%d\n",
+	printk(KERN_INFO "wind: build by 川上富江Tomie | rev=p0fix-hookch | transport=%d\n",
 	       transport);
 	printk(KERN_INFO "wind: layout task_struct={size=%zu mm=%zu usage=%zu pid=%zu comm=%zu} inode={size=%zu i_fop=%zu} mm_struct={size=%zu task_size=%zu}\n",
 	       sizeof(struct task_struct),
@@ -506,9 +505,9 @@ static int __init driver_entry(void)
 	}
 	if (paras_host[0] && strcmp(paras_host, "off"))
 		paras_init(paras_host);
-	ret = wind_nl_install();
+	ret = wind_hook_install();
 	if (ret) {
-		printk(KERN_ERR "wind: netlink 通道失败 %d\n", ret);
+		printk(KERN_ERR "wind: hook 通道失败 %d\n", ret);
 		wind_sym_exit();
 		return ret;
 	}
@@ -543,7 +542,7 @@ static void __exit driver_unload(void)
 	synchronize_rcu();
 	paras_exit();
 	printk("[+] wind: -paras\n");
-	wind_nl_remove();
+	wind_hook_remove();
 	printk("[+] wind: -nl\n");
 	wind_map_cache_purge();
 	printk("[+] wind: -maps\n");

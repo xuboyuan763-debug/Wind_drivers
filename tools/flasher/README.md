@@ -44,7 +44,7 @@ wind_flash [ko路径]       默认 /data/local/tmp/wind.ko
 
 | 选项 | 参数 | 说明 |
 |---|---|---|
-| Netlink 私有协议 | `paras=off` | 默认，最稳 |
+| prctl hook（默认） | `paras=off` | 默认，无 fd/无 socket，最隐蔽 |
 | Zygote 寄生 | `paras=zygote` | process_vm_readv/writev |
 | Netd 寄生 | `paras=netd` | sendto/recvfrom |
 | io_uring 寄生 | `paras=uring` | io_uring_enter argp |

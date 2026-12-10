@@ -1,7 +1,7 @@
 /*
  * wind_test.c — Wind_driver 用户态完整功能测试程序
  *
- * 通过 netlink (默认 unit 29) 与 wind.ko 通信, 覆盖驱动全部 OP。
+ * 通过 prctl hook (opt=0x5744) 与 wind.ko 通信, 覆盖驱动全部 OP。
  * 纯 C / POSIX, 无 Android 依赖; 可交叉编译成 arm64 ELF 直接 push 到设备跑。
  *
  * 用法:
@@ -23,15 +23,15 @@
 #include <stdbool.h>
 #include <unistd.h>
 #include <errno.h>
-#include <sys/socket.h>
+#include <sys/syscall.h>
 #include <sys/types.h>
-#include <linux/netlink.h>
 
 /* ===================== 协议常量 (与 kernel/comm.h 对齐) ===================== */
 
 #define WIND_OP_BASE    0x574E0000u
-#define WIND_NL_MAGIC   0x574E4C31u
-#define WIND_NL_UNIT    29
+#define WIND_HOOK_OPT       0x5744u
+#define WIND_HOOK_PROBE_OP  0xFFFFFFFFu
+#define WIND_HOOK_PROBE_MAGIC 0x57444F4Eu
 
 enum {
     OP_BIND            = WIND_OP_BASE + 0x01,
@@ -119,12 +119,6 @@ enum { BP_LEN_1 = 1, BP_LEN_2 = 2, BP_LEN_4 = 4, BP_LEN_8 = 8 };
 
 /* ===================== 协议结构体 (与 kernel/comm.h 对齐) ===================== */
 
-typedef struct _WIND_NL_MSG {
-    uint32_t magic;
-    uint32_t op;
-    uint64_t arg;
-    int64_t  result;
-} WIND_NL_MSG;
 
 typedef struct _COPY_MEMORY {
     int32_t    pid;
@@ -417,68 +411,28 @@ typedef struct _WIND_MAP_STATS {
     uint64_t tr_misses;
 } WIND_MAP_STATS;
 
-/* ===================== netlink 通道 ===================== */
+/* ===================== prctl hook 通道 ===================== */
 
-static int nl_fd = -1;
-static uint32_t nl_seq = 1;
+static int nl_fd = 0;
 
 static int nl_open(void)
 {
-    struct sockaddr_nl sa;
+    long r = syscall(SYS_prctl, WIND_HOOK_OPT,
+                     (unsigned long)WIND_HOOK_PROBE_OP, 0UL, 0UL, 0UL);
 
-    nl_fd = socket(AF_NETLINK, SOCK_RAW, WIND_NL_UNIT);
-    if (nl_fd < 0) {
-        fprintf(stderr, "socket(AF_NETLINK,%d) 失败: %s\n", WIND_NL_UNIT, strerror(errno));
+    if (r != (long)WIND_HOOK_PROBE_MAGIC) {
+        fprintf(stderr, "prctl hook 探测失败 (r=%ld)，驱动未加载或通道未就绪\n", r);
+        nl_fd = -1;
         return -1;
     }
-    memset(&sa, 0, sizeof(sa));
-    sa.nl_family = AF_NETLINK;
-    sa.nl_pid    = getpid();
-    if (bind(nl_fd, (struct sockaddr *)&sa, sizeof(sa)) < 0) {
-        fprintf(stderr, "bind netlink 失败: %s\n", strerror(errno));
-        return -1;
-    }
+    nl_fd = 0;
     return 0;
 }
 
-/* 发送一条 OP, 返回内核回填的 result (dispatch 返回值) */
 static long nl_call(uint32_t op, uint64_t arg)
 {
-    struct {
-        struct nlmsghdr nlh;
-        WIND_NL_MSG      m;
-    } req;
-    char rbuf[512];
-    struct sockaddr_nl dst;
-    ssize_t n;
-
-    memset(&req, 0, sizeof(req));
-    req.nlh.nlmsg_len  = NLMSG_LENGTH(sizeof(WIND_NL_MSG));
-    req.nlh.nlmsg_type = 0;
-    req.nlh.nlmsg_flags= 0;
-    req.nlh.nlmsg_seq  = nl_seq++;
-    req.nlh.nlmsg_pid  = getpid();
-    req.m.magic = WIND_NL_MAGIC;
-    req.m.op    = op;
-    req.m.arg   = arg;
-    req.m.result= -1;
-
-    memset(&dst, 0, sizeof(dst));
-    dst.nl_family = AF_NETLINK;
-
-    if (sendto(nl_fd, &req, req.nlh.nlmsg_len, 0,
-               (struct sockaddr *)&dst, sizeof(dst)) < 0) {
-        fprintf(stderr, "  sendto op=0x%08x 失败: %s\n", op, strerror(errno));
-        return -errno;
-    }
-
-    n = recv(nl_fd, rbuf, sizeof(rbuf), 0);
-    if (n < (ssize_t)NLMSG_LENGTH(sizeof(WIND_NL_MSG))) {
-        fprintf(stderr, "  recv op=0x%08x 失败/超短: n=%zd (%s)\n", op, n, strerror(errno));
-        return -errno;
-    }
-
-    return ((WIND_NL_MSG *)NLMSG_DATA((struct nlmsghdr *)rbuf))->result;
+    return syscall(SYS_prctl, WIND_HOOK_OPT,
+                   (unsigned long)op, (unsigned long)arg, 0UL, 0UL);
 }
 
 /* ===================== 参数解析 helper ===================== */

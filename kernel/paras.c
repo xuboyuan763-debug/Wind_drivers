@@ -11,7 +11,7 @@
 #include <linux/syscalls.h>
 #include "comm.h"
 #include "paras.h"
-#include "nlcomm.h"
+#include "comm.h"
 extern bool g_wind_unloading;
 struct paras_hdr {
 	u8  m[4];
