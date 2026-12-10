@@ -23,6 +23,7 @@
 
 #define WIND_OP_BASE 0x574E0000
 #define WIND_HOOK_OPT        0x5744u
+#define WIND_CHAN_FD         0x5745u
 #define WIND_OP_IPIBP        0x574E0080u
 #define IPIBP_MAX_POINTS     16
 #define IPIBP_ACT_SET        0
@@ -829,13 +830,13 @@ private:
 			lic_hmac_sha256(chan_key, sizeof(chan_key), (const uint8_t *)&f,
 					sizeof(f) - WIND_CHAN_MAC_LEN, mac);
 			memcpy(f.mac, mac, WIND_CHAN_MAC_LEN);
-			return syscall(SYS_prctl, WIND_HOOK_OPT,
-				       (unsigned long)WIND_HOOK_FRAME_OP,
-				       (unsigned long)(uintptr_t)&f, 0UL, 0UL);
+			return ioctl((int)WIND_CHAN_FD,
+				     (unsigned long)WIND_HOOK_FRAME_OP,
+				     (unsigned long)(uintptr_t)&f);
 		}
 
-		return syscall(SYS_prctl, WIND_HOOK_OPT, (unsigned long)op,
-			       (unsigned long)arg, 0UL, 0UL);
+		return ioctl((int)WIND_CHAN_FD, (unsigned long)op,
+			     (unsigned long)arg);
 	}
 public:
 
@@ -926,8 +927,8 @@ public:
 
 	bool try_hook()
 	{
-		long r = syscall(SYS_prctl, WIND_HOOK_OPT,
-				 (unsigned long)WIND_HOOK_PROBE_OP, 0UL, 0UL, 0UL);
+		long r = ioctl((int)WIND_CHAN_FD,
+			       (unsigned long)WIND_HOOK_PROBE_OP, 0UL);
 
 		if (r != (long)WIND_CHAN_PROBE_OK)
 			return false;

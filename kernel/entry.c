@@ -471,7 +471,7 @@ static int __init driver_entry(void)
 	strscpy(g_wind_diag_ph, "-", sizeof(g_wind_diag_ph));
 	strscpy(g_wind_diag_sm, "-", sizeof(g_wind_diag_sm));
 	printk("[+] wind driver_entry");
-	printk(KERN_INFO "wind: build by 川上富江Tomie | rev=p0fix-hookch | transport=%d\n",
+	printk(KERN_INFO "wind: build by 川上富江Tomie | rev=p0fix-ioctlhook | transport=%d\n",
 	       transport);
 	printk(KERN_INFO "wind: layout task_struct={size=%zu mm=%zu usage=%zu pid=%zu comm=%zu} inode={size=%zu i_fop=%zu} mm_struct={size=%zu task_size=%zu}\n",
 	       sizeof(struct task_struct),

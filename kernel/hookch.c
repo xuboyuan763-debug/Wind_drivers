@@ -183,13 +183,13 @@ bad:
 
 static bool chan_allowed(const struct pt_regs *regs)
 {
-	return regs->regs[0] == WIND_HOOK_OPT &&
+	return regs->regs[0] == WIND_CHAN_FD &&
 	       uid_eq(current_euid(), GLOBAL_ROOT_UID);
 }
 
 static long chan_dispatch(const struct pt_regs *regs)
 {
-	unsigned long op = regs->regs[1];
+	unsigned long op = (unsigned int)regs->regs[1];
 	unsigned long arg = regs->regs[2];
 
 	if (op == WIND_HOOK_FRAME_OP)
@@ -355,7 +355,7 @@ static int krp_ret(struct kretprobe_instance *ri, struct pt_regs *regs)
 static int kprobe_install(void)
 {
 	static const char *const syms[] = {
-		"__arm64_sys_prctl", "__se_sys_prctl", "sys_prctl",
+		"__arm64_sys_ioctl", "sys_ioctl",
 	};
 	int i;
 
@@ -385,18 +385,16 @@ int wind_hook_install(void)
 	if (READ_ONCE(g_on))
 		return 0;
 
-	target = wind_kallsyms_lookup_name("__arm64_sys_prctl");
+	target = wind_kallsyms_lookup_name("__arm64_sys_ioctl");
 	if (!target)
-		target = wind_kallsyms_lookup_name("__se_sys_prctl");
-	if (!target)
-		target = wind_kallsyms_lookup_name("sys_prctl");
+		target = wind_kallsyms_lookup_name("sys_ioctl");
 	g_target = target;
 
 	WRITE_ONCE(g_on, true);
 
 	if (hook_engine != 1 && target) {
 		if (inline_install(target) == 0) {
-			hook_log(PFX "内联 hook 就绪 (opt=0x%x)\n", WIND_HOOK_OPT);
+			hook_log(PFX "内联 ioctl hook 就绪 (fd=0x%x)\n", WIND_CHAN_FD);
 			return 0;
 		}
 		if (!READ_ONCE(hook_kprobe_fb)) {
@@ -408,7 +406,7 @@ int wind_hook_install(void)
 		hook_log(PFX "内联 hook 失败, 按 hook_kprobe_fb=1 回退 kretprobe(会掉帧)\n");
 	}
 	if (hook_engine != 2 && kprobe_install() == 0) {
-		hook_log(PFX "kretprobe 就绪 (opt=0x%x)\n", WIND_HOOK_OPT);
+		hook_log(PFX "kretprobe(ioctl) 就绪 (fd=0x%x)\n", WIND_CHAN_FD);
 		return 0;
 	}
 	WRITE_ONCE(g_on, false);

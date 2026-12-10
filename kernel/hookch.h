@@ -4,6 +4,7 @@
 #include <linux/types.h>
 
 #define WIND_HOOK_OPT		0x5744u
+#define WIND_CHAN_FD		0x5745u
 #define WIND_HOOK_PROBE_OP	0x574E00FFu
 #define WIND_HOOK_FRAME_OP	0x574E00FEu
 #define WIND_CHAN_VER		1u

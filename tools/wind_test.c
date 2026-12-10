@@ -24,12 +24,14 @@
 #include <unistd.h>
 #include <errno.h>
 #include <sys/syscall.h>
+#include <sys/ioctl.h>
 #include <sys/types.h>
 
 /* ===================== 协议常量 (与 kernel/comm.h 对齐) ===================== */
 
 #define WIND_OP_BASE    0x574E0000u
 #define WIND_HOOK_OPT       0x5744u
+#define WIND_CHAN_FD        0x5745u
 #define WIND_HOOK_PROBE_OP  0xFFFFFFFFu
 #define WIND_HOOK_PROBE_MAGIC 0x57444F4Eu
 
@@ -423,8 +425,7 @@ static int nl_fd = 0;
 
 static int nl_open(void)
 {
-    long r = syscall(SYS_prctl, WIND_HOOK_OPT,
-                     (unsigned long)WIND_HOOK_PROBE_OP, 0UL, 0UL, 0UL);
+    long r = ioctl((int)WIND_CHAN_FD, (unsigned long)WIND_HOOK_PROBE_OP, 0UL);
 
     if (r != (long)WIND_HOOK_PROBE_MAGIC) {
         fprintf(stderr, "prctl hook 探测失败 (r=%ld)，驱动未加载或通道未就绪\n", r);
@@ -437,8 +438,7 @@ static int nl_open(void)
 
 static long nl_call(uint32_t op, uint64_t arg)
 {
-    return syscall(SYS_prctl, WIND_HOOK_OPT,
-                   (unsigned long)op, (unsigned long)arg, 0UL, 0UL);
+    return ioctl((int)WIND_CHAN_FD, (unsigned long)op, (unsigned long)arg);
 }
 
 /* ===================== 参数解析 helper ===================== */
