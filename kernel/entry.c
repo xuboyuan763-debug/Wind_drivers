@@ -21,6 +21,7 @@
 #include "kgsl.h"
 #include "sym.h"
 #include "hookch.h"
+#include "ipibp.h"
 #include "paras.h"
 #include "clonebp.h"
 #include "pagehook.h"
@@ -405,8 +406,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return ks_api_touch((void __user *)arg);
 	case OP_TOUCH_STATUS:
 		return ks_api_touch_status((void __user *)arg);
-	case OP_TOUCH_V2:
-		return ks_api_touch_v2((void __user *)arg);
 	case OP_KSGYRO_SETUP:
 		return ks_api_ksgyro_setup((void __user *)arg);
 	case OP_KSGYRO_MOTION:
@@ -421,6 +420,8 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return ks_api_udp_read((void __user *)arg);
 	case OP_UDP_STOP:
 		return ks_api_udp_stop();
+	case OP_IPIBP:
+		return ipibp_control((void __user *)arg);
 	case OP_UXN:
 		return ks_api_uxn((void __user *)arg);
 	case OP_PARAS_STATE:
@@ -494,6 +495,7 @@ static int __init driver_entry(void)
 	}
 	windcfg_init();
 	sharemem_module_init();
+	ipibp_init();
 	pagehook_module_init();
 	if (clonebp_module_init() != 0)
 		pr_err("[wind] clonebp init failed\n");
@@ -534,6 +536,7 @@ static void __exit driver_unload(void)
 	printk("[+] wind: -ace\n");
 	ks_api_exit();
 	printk("[+] wind: -ks\n");
+	ipibp_exit();
 	sharemem_module_exit();
 	pagehook_module_exit();
 	clonebp_module_exit();

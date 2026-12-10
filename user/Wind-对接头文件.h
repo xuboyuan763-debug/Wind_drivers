@@ -23,6 +23,33 @@
 
 #define WIND_OP_BASE 0x574E0000
 #define WIND_HOOK_OPT        0x5744u
+#define WIND_OP_IPIBP        0x574E0080u
+#define IPIBP_MAX_POINTS     16
+#define IPIBP_ACT_SET        0
+#define IPIBP_ACT_ENABLE     1
+#define IPIBP_ACT_DISABLE    2
+#define IPIBP_ACT_CLEAR      3
+#define IPIBP_ACT_QUERY      4
+#define IPIBP_BCR_E          (1u << 0)
+#define IPIBP_BCR_PMC        (0x2u << 1)
+#define IPIBP_BCR_BAS_MATCH  (0x3u << 5)
+
+struct ipibp_req {
+	uint32_t action;
+	uint32_t slot;
+	uint64_t addr;
+	uint32_t ctl;
+	uint32_t rsv;
+} __attribute__((packed));
+
+struct ipibp_stat {
+	uint32_t cnt;
+	uint32_t online;
+	uint64_t hits[IPIBP_MAX_POINTS];
+	uint64_t pc[IPIBP_MAX_POINTS];
+	uint32_t enable[IPIBP_MAX_POINTS];
+	uint32_t rsv;
+} __attribute__((packed));
 #define WIND_HOOK_FRAME_OP   0x574E00FEu
 #define WIND_CHAN_MAGIC      0x31465357u
 #define WIND_CHAN_VER        1u
@@ -153,7 +180,6 @@ enum OPERATIONS
 
 	OP_TOUCH                = WIND_OP_BASE + 0x70,
 	OP_TOUCH_STATUS         = WIND_OP_BASE + 0x71,
-	OP_TOUCH_V2             = WIND_OP_BASE + 0x72,
 	OP_UDP_INIT             = WIND_OP_BASE + 0x77,
 	OP_UDP_READ             = WIND_OP_BASE + 0x78,
 	OP_UDP_STOP             = WIND_OP_BASE + 0x79,
@@ -230,12 +256,6 @@ struct touch_status {
 	uint8_t  has_mt_tracking_id;
 	uint8_t  has_btn_touch;
 	uint8_t  pad1[5];
-};
-
-struct touch_v2_cached_event {
-	uint32_t type;
-	uint32_t code;
-	int32_t  value;
 };
 
 #define KS_GYRO_ABI_VERSION      1
@@ -321,11 +341,6 @@ struct uxn_request {
 	uint32_t state;
 	uint32_t reserved;
 };
-
-typedef struct _GYRO_REQUEST
-{
-	uint32_t rx, ry, rz;
-} GYRO_REQUEST, *PGYRO_REQUEST;
 
 typedef struct _WIND_MAP_STATS
 {
@@ -1212,15 +1227,57 @@ public:
 		return (int)xfer_impl(OP_TOUCH, (uintptr_t)&r);
 	}
 
+	int touch_down(int x, int y, int slot = 0) { return touch(slot, x, y, 1); }
+	int touch_move(int x, int y, int slot = 0) { return touch(slot, x, y, 1); }
+	int touch_up(int x, int y, int slot = 0) { return touch(slot, x, y, 0); }
+
+	int ipibp_set(uint32_t slot, uint64_t addr, uint32_t ctl = IPIBP_BCR_PMC)
+	{
+		struct ipibp_req r;
+		memset(&r, 0, sizeof(r));
+		r.action = IPIBP_ACT_SET; r.slot = slot; r.addr = addr; r.ctl = ctl;
+		return (int)xfer_impl(WIND_OP_IPIBP, (uintptr_t)&r);
+	}
+
+	int ipibp_enable(uint32_t slot)
+	{
+		struct ipibp_req r;
+		memset(&r, 0, sizeof(r));
+		r.action = IPIBP_ACT_ENABLE; r.slot = slot;
+		return (int)xfer_impl(WIND_OP_IPIBP, (uintptr_t)&r);
+	}
+
+	int ipibp_disable(uint32_t slot)
+	{
+		struct ipibp_req r;
+		memset(&r, 0, sizeof(r));
+		r.action = IPIBP_ACT_DISABLE; r.slot = slot;
+		return (int)xfer_impl(WIND_OP_IPIBP, (uintptr_t)&r);
+	}
+
+	int ipibp_clear()
+	{
+		struct ipibp_req r;
+		memset(&r, 0, sizeof(r));
+		r.action = IPIBP_ACT_CLEAR;
+		return (int)xfer_impl(WIND_OP_IPIBP, (uintptr_t)&r);
+	}
+
+	int ipibp_query(struct ipibp_stat *out)
+	{
+		struct ipibp_req r;
+		if (!out)
+			return -1;
+		memset(&r, 0, sizeof(r));
+		r.action = IPIBP_ACT_QUERY;
+		return (int)xfer_impl(WIND_OP_IPIBP, (uintptr_t)out);
+	}
+
 	int touch_status(struct touch_status *out)
 	{
 		return out ? (int)xfer_impl(OP_TOUCH_STATUS, (uintptr_t)out) : -1;
 	}
 
-	int touch_v2(const struct touch_v2_cached_event *evs, uint32_t count)
-	{
-		return evs ? (int)xfer_impl(OP_TOUCH_V2, (uintptr_t)evs) : -1;
-	}
 
 	int ksgyro_setup(uint32_t convert_offset, uint32_t sensor_api)
 	{

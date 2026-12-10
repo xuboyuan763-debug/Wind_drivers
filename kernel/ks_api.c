@@ -6,7 +6,6 @@
 
 #include "ks_api.h"
 #include "ks_touch.h"
-#include "ks_touch_v2.h"
 #include "ks_udp.h"
 #include "ks_gyro.h"
 #include "uxn.h"
@@ -19,11 +18,6 @@ long ks_api_touch(void __user *arg)
 long ks_api_touch_status(void __user *arg)
 {
 	return touch_get_status(arg);
-}
-
-long ks_api_touch_v2(void __user *arg)
-{
-	return touch_v2_event(arg);
 }
 
 long ks_api_ksgyro_setup(void __user *arg)
@@ -82,7 +76,6 @@ int ks_api_init(void)
 void ks_api_exit(void)
 {
 	touch_exit();
-	touch_v2_exit();
 	udp_capture_exit();
 	ks_gyro_exit();
 	uxn_module_exit();

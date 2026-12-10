@@ -6,7 +6,6 @@
 
 long ks_api_touch(void __user *arg);
 long ks_api_touch_status(void __user *arg);
-long ks_api_touch_v2(void __user *arg);
 
 long ks_api_ksgyro_setup(void __user *arg);
 long ks_api_ksgyro_motion(void __user *arg);

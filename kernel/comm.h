@@ -45,7 +45,6 @@ enum OPERATIONS
 	OP_PARAS_STATE          = WIND_OP_BASE + 0x64,
 	OP_TOUCH                = WIND_OP_BASE + 0x70,
 	OP_TOUCH_STATUS         = WIND_OP_BASE + 0x71,
-	OP_TOUCH_V2             = WIND_OP_BASE + 0x72,
 	OP_KSGYRO_SETUP         = WIND_OP_BASE + 0x73,
 	OP_KSGYRO_MOTION        = WIND_OP_BASE + 0x74,
 	OP_KSGYRO_GET           = WIND_OP_BASE + 0x75,
@@ -54,6 +53,7 @@ enum OPERATIONS
 	OP_UDP_READ             = WIND_OP_BASE + 0x78,
 	OP_UDP_STOP             = WIND_OP_BASE + 0x79,
 	OP_UXN                  = WIND_OP_BASE + 0x7A,
+	OP_IPIBP                = WIND_OP_BASE + 0x80,
 };
 enum READ_MODE
 {
