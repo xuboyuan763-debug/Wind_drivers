@@ -223,7 +223,13 @@ typedef struct _CLONEBP_RECORD {
     uint64_t hit_addr;
     uint32_t hits;
     uint32_t reserved;
+    uint64_t regs[33];
 } CLONEBP_RECORD;
+
+typedef struct _CLONEBP_SLOT_REQUEST {
+    uint32_t pid;
+    uint32_t slot;
+} CLONEBP_SLOT_REQUEST;
 
 typedef struct _CLONEBP_SET_RECORD_REQUEST {
     uint32_t pid;

@@ -419,7 +419,14 @@ typedef struct _CLONEBP_RECORD
 	uint64_t hit_addr;
 	uint32_t hits;
 	uint32_t reserved;
+	uint64_t regs[33];
 } CLONEBP_RECORD, *PCLONEBP_RECORD;
+
+typedef struct _CLONEBP_SLOT_REQUEST
+{
+	uint32_t pid;
+	uint32_t slot;
+} CLONEBP_SLOT_REQUEST, *PCLONEBP_SLOT_REQUEST;
 
 typedef struct _CLONEBP_SET_RECORD_REQUEST
 {
@@ -597,6 +604,27 @@ class c_wind
 {
 public:
 
+	int clonebp_set(uint32_t pid, const CLONEBP_POINT_CONFIG *points, uint32_t count)
+	{
+		CLONEBP_SET_REQUEST *req;
+		size_t sz;
+		int ret;
+
+		if (!points || !count)
+			return -1;
+		sz = sizeof(*req) + (size_t)count * sizeof(*points);
+		req = (CLONEBP_SET_REQUEST *)malloc(sz);
+		if (!req)
+			return -1;
+		memset(req, 0, sz);
+		req->pid = pid;
+		req->point_count = count;
+		memcpy(req->points, points, (size_t)count * sizeof(*points));
+		ret = (int)xfer_impl(OP_CLONEBP_SET, (uintptr_t)req);
+		free(req);
+		return ret;
+	}
+
 	int clonebp_set(const CLONEBP_SET_REQUEST *req) { return xfer(OP_CLONEBP_SET, (uintptr_t)req); }
 	int clonebp_remove() { return xfer(OP_CLONEBP_REMOVE, 0); }
 	int clonebp_get_config(CLONEBP_CONFIG *out) { return out ? xfer(OP_CLONEBP_GET_CONFIG, (uintptr_t)out) : -1; }
@@ -608,7 +636,7 @@ public:
 		r.records = recs; r.count_out = cnt;
 		return xfer(OP_CLONEBP_GET_RECORDS, (uintptr_t)&r);
 	}
-	int clonebp_clear_records(int32_t idx) { int32_t a[2] = { idx, 0 }; return xfer(OP_CLONEBP_CLEAR_RECORDS, (uintptr_t)a); }
+	int clonebp_clear_records(int32_t idx = -1) { return xfer(OP_CLONEBP_CLEAR_RECORDS, (uintptr_t)(int32_t)idx); }
 	int clonebp_refresh() { return xfer(OP_CLONEBP_REFRESH, 0); }
 
 	int clonebp_set_timing(CLONEBP_TIMING_CONFIG *io) { return io ? xfer(OP_CLONEBP_TIMING, (uintptr_t)io) : -1; }
@@ -1354,8 +1382,21 @@ public:
 		return uxn(pid, UXN_ACTION_DISARM, addr, NULL, NULL);
 	}
 
-	int clonebp_del(uint32_t slot) { return (int)xfer_impl(OP_CLONEBP_DEL, (uintptr_t)slot); }
-	int clonebp_rearm(int32_t pid) { return (int)xfer_impl(OP_CLONEBP_REARM, (uintptr_t)pid); }
+	int clonebp_del(uint32_t pid, uint32_t slot)
+	{
+		CLONEBP_SLOT_REQUEST r;
+		memset(&r, 0, sizeof(r));
+		r.pid = pid; r.slot = slot;
+		return (int)xfer_impl(OP_CLONEBP_DEL, (uintptr_t)&r);
+	}
+
+	int clonebp_rearm(uint32_t pid, uint32_t slot)
+	{
+		CLONEBP_SLOT_REQUEST r;
+		memset(&r, 0, sizeof(r));
+		r.pid = pid; r.slot = slot;
+		return (int)xfer_impl(OP_CLONEBP_REARM, (uintptr_t)&r);
+	}
 
 	int mem_alloc(SHAREMEM_REQUEST *req)
 	{
@@ -1529,6 +1570,16 @@ private:
 
 #ifdef WIND_ENABLE_LEGACY_GLOBAL_DRIVER
 static c_wind *driver = &c_wind::instance();
+
+static_assert(sizeof(CLONEBP_SET_REQUEST) == 8, "CLONEBP_SET_REQUEST 必须 8 字节");
+static_assert(sizeof(CLONEBP_POINT_CONFIG) == 312, "CLONEBP_POINT_CONFIG 必须 312 字节");
+static_assert(sizeof(CLONEBP_RECORD) == 288, "CLONEBP_RECORD 必须 288 字节");
+static_assert(sizeof(CLONEBP_SET_RECORD_REQUEST) == 320, "CLONEBP_SET_RECORD_REQUEST 必须 320 字节");
+static_assert(sizeof(CLONEBP_RECORDS_REQUEST) == 32, "CLONEBP_RECORDS_REQUEST 必须 32 字节");
+static_assert(sizeof(CLONEBP_CONFIG) == 64, "CLONEBP_CONFIG 必须 64 字节");
+static_assert(sizeof(CLONEBP_TIMING_CONFIG) == 48, "CLONEBP_TIMING_CONFIG 必须 48 字节");
+static_assert(sizeof(CLONEBP_SLOT_REQUEST) == 8, "CLONEBP_SLOT_REQUEST 必须 8 字节");
+
 #endif
 
 #endif
