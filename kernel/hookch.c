@@ -412,7 +412,11 @@ static int krp_ret(struct kretprobe_instance *ri, struct pt_regs *regs)
 static int kprobe_install(void)
 {
 	static const char *const syms[] = {
-		"__arm64_sys_ioctl", "sys_ioctl",
+		/* GKI(CFI) 的 sys_call_table 指向 .cfi_jt 跳板，优先挂它 */
+		"__arm64_sys_ioctl.cfi_jt",
+		"__arm64_sys_ioctl",
+		"__se_sys_ioctl",
+		"sys_ioctl",
 	};
 	int i;
 
@@ -444,28 +448,31 @@ int wind_hook_install(void)
 	if (READ_ONCE(g_on))
 		return 0;
 
-	target = wind_kallsyms_lookup_name("__arm64_sys_ioctl");
+	target = wind_kallsyms_lookup_name("__arm64_sys_ioctl.cfi_jt");
+	if (!target)
+		target = wind_kallsyms_lookup_name("__arm64_sys_ioctl");
 	if (!target)
 		target = wind_kallsyms_lookup_name("sys_ioctl");
-	if (!target) {
-		/* GKI 上 kallsyms_lookup_name 常不可用：用一次性 kprobe 取地址 */
-		struct kprobe kp;
 
-		memset(&kp, 0, sizeof(kp));
-		kp.symbol_name = "__arm64_sys_ioctl";
-		if (register_kprobe(&kp) == 0) {
-			target = (unsigned long)kp.addr;
-			unregister_kprobe(&kp);
-			hook_log(PFX "kallsyms 不可用, 用 kprobe 取到 __arm64_sys_ioctl=%lx\n",
-				 target);
-		} else {
+	if (!target) {
+		/* GKI 上 kallsyms_lookup_name 常常不可用：用一次性 kprobe 取地址 */
+		static const char *const probe_syms[] = {
+			"__arm64_sys_ioctl.cfi_jt",
+			"__arm64_sys_ioctl",
+			"__se_sys_ioctl",
+			"sys_ioctl",
+		};
+		struct kprobe kp;
+		int i;
+
+		for (i = 0; i < ARRAY_SIZE(probe_syms); i++) {
 			memset(&kp, 0, sizeof(kp));
-			kp.symbol_name = "sys_ioctl";
+			kp.symbol_name = probe_syms[i];
 			if (register_kprobe(&kp) == 0) {
 				target = (unsigned long)kp.addr;
 				unregister_kprobe(&kp);
-				hook_log(PFX "kallsyms 不可用, 用 kprobe 取到 sys_ioctl=%lx\n",
-					 target);
+				hook_log(PFX "kprobe 取到 %s=%lx\n", probe_syms[i], target);
+				break;
 			}
 		}
 	}
