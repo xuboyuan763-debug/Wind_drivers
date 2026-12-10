@@ -6,7 +6,43 @@ on:
     branches: [ main, master ]
 
 jobs:
+  license:
+    runs-on: ubuntu-22.04
+    outputs:
+      token: ${{ steps.issue.outputs.token }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: 签发授权（整批共用一个）
+        id: issue
+        env:
+          WIND_LIC_API_TOKEN: ${{ secrets.WIND_LIC_API_TOKEN }}
+          WIND_LIC_SECRET: ${{ secrets.WIND_LIC_SECRET }}
+        run: |
+          mkdir -p out
+          if [ -n "$WIND_LIC_API_TOKEN" ] && [ -n "$WIND_LIC_SECRET" ]; then
+            python3 tools/lic_inject.py --api "${{ secrets.WIND_LIC_API }}" \
+              --tier "${{ vars.WIND_LIC_TIER || 12 }}" \
+              --customer "ci-${{ github.run_id }}" \
+              --emit out/token.txt
+          else
+            echo "未配置 WIND_LIC_* Secrets，产出未授权版本"
+            : > out/token.txt
+          fi
+          echo "token=$(cat out/token.txt)" >> "$GITHUB_OUTPUT"
+          echo "== 本批共用授权 =="
+          cat out/token.txt
+
+      - name: Upload license
+        uses: actions/upload-artifact@v4
+        with:
+          name: lic-token
+          path: out/token.txt
+          if-no-files-found: error
+
   build:
+    needs: license
     runs-on: ubuntu-22.04
     strategy:
       fail-fast: false
@@ -515,17 +551,21 @@ jobs:
           fi
           exit $missing
 
-      - name: Inject license (optional)
-        # 配了 Secrets 才会注入真授权；否则编译产物是"未授权"，驱动会拒绝加载
+      - name: Download license
+        uses: actions/download-artifact@v4
+        with:
+          name: lic-token
+          path: lic
+        continue-on-error: true
+
+      - name: Inject license
         env:
-          WIND_LIC_API_TOKEN: ${{ secrets.WIND_LIC_API_TOKEN }}
           WIND_LIC_SECRET: ${{ secrets.WIND_LIC_SECRET }}
         run: |
-          if [ -n "$WIND_LIC_API_TOKEN" ] && [ -n "$WIND_LIC_SECRET" ]; then
-            python3 tools/lic_inject.py --api "${{ secrets.WIND_LIC_API }}"               --tier "${{ vars.WIND_LIC_TIER || 12 }}"               --customer "ci-${{ github.run_id }}-${{ matrix.name }}" \
-              || python3 tools/lic_inject.py --clear
+          if [ -s lic/token.txt ]; then
+            python3 tools/lic_inject.py --token "$(cat lic/token.txt)"
           else
-            echo "未配置 WIND_LIC_* Secrets，编译为未授权版本"
+            echo "没有授权串，编成未授权版本"
             python3 tools/lic_inject.py --clear
           fi
 
@@ -647,7 +687,7 @@ jobs:
 
   # 把 6 个 ko 加密内嵌进刷入器, 编成单个 arm64 可执行文件
   flasher:
-    needs: build
+    needs: [build, license]
     runs-on: ubuntu-22.04
     steps:
       - name: Checkout
@@ -660,18 +700,21 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Inject license (optional)
+      - name: Download license
+        uses: actions/download-artifact@v4
+        with:
+          name: lic-token
+          path: lic
+        continue-on-error: true
+
+      - name: Inject license
         env:
-          WIND_LIC_API_TOKEN: ${{ secrets.WIND_LIC_API_TOKEN }}
           WIND_LIC_SECRET: ${{ secrets.WIND_LIC_SECRET }}
         run: |
-          if [ -n "$WIND_LIC_API_TOKEN" ] && [ -n "$WIND_LIC_SECRET" ]; then
-            python3 tools/lic_inject.py --api "${{ secrets.WIND_LIC_API }}" \
-              --tier "${{ vars.WIND_LIC_TIER || 12 }}" \
-              --customer "flasher-${{ github.run_id }}" \
-              || python3 tools/lic_inject.py --clear
+          if [ -s lic/token.txt ]; then
+            python3 tools/lic_inject.py --token "$(cat lic/token.txt)"
           else
-            echo "未配置 WIND_LIC_* Secrets，刷入器编成未授权版本"
+            echo "没有授权串，刷入器编成未授权版本"
             python3 tools/lic_inject.py --clear
           fi
 

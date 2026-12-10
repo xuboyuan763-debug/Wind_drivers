@@ -136,6 +136,7 @@ def main():
     ap.add_argument("--verify", help="只校验一个授权串后退出")
     ap.add_argument("--clear", action="store_true", help="写回未授权占位")
     ap.add_argument("--print", dest="dump", action="store_true", help="只打印不落盘")
+    ap.add_argument("--emit", metavar="PATH", help="把授权串单独写入文件（CI 整批共用一张卡）")
     a = ap.parse_args()
 
     secret = (a.secret_hex or "").strip()
@@ -178,6 +179,14 @@ def main():
         raise SystemExit("需要 --token 或 --api")
 
     info = parse_token(token)
+    if a.emit:
+        d = os.path.dirname(os.path.abspath(a.emit))
+        if d:
+            os.makedirs(d, exist_ok=True)
+        with open(a.emit, "w") as f:
+            f.write(token + "\n")
+        print("授权串已写入", a.emit)
+        return
     if a.dump:
         print("token:", token)
         print("key_id=%d 档位=%s 生效=%s 到期=%s"
