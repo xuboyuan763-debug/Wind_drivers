@@ -4,6 +4,7 @@
 #include <linux/percpu.h>
 #include <linux/atomic.h>
 #include <linux/sched.h>
+#include <linux/capability.h>
 #include <linux/uidgid.h>
 #include <linux/ptrace.h>
 #include <linux/ktime.h>
@@ -53,6 +54,16 @@ static void hook_log(const char *fmt, ...)
 	if (n > 0)
 		g_raw_printk("%s", buf);
 }
+
+static unsigned int g_chan_seen;
+static unsigned int g_chan_hit;
+static unsigned int g_chan_bad;
+module_param_named(chan_seen, g_chan_seen, uint, 0444);
+module_param_named(chan_hit, g_chan_hit, uint, 0444);
+module_param_named(chan_bad, g_chan_bad, uint, 0444);
+MODULE_PARM_DESC(chan_seen, "只读: hook 进入次数");
+MODULE_PARM_DESC(chan_hit, "只读: 放行到 dispatch 次数");
+MODULE_PARM_DESC(chan_bad, "只读: 被拒绝次数");
 
 static char g_chan_engine[24] = "off";
 module_param_string(chan_engine, g_chan_engine, sizeof(g_chan_engine), 0444);
@@ -190,10 +201,18 @@ static bool chan_allowed(const struct pt_regs *regs)
 {
 	unsigned long fd = regs->regs[0];
 
-	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID))
+	WRITE_ONCE(g_chan_seen, READ_ONCE(g_chan_seen) + 1);
+	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID) &&
+	    !uid_eq(current_uid(), GLOBAL_ROOT_UID) &&
+	    !capable(CAP_SYS_ADMIN)) {
+		WRITE_ONCE(g_chan_bad, READ_ONCE(g_chan_bad) + 1);
 		return false;
+	}
 	/* RT 方式：fd 直接编码操作码（基址 0x5A0，避免与 RT 的 0x259 冲突） */
-	return fd >= WIND_RT_FD_BASE && fd <= WIND_RT_FD_LAST;
+	if (fd < WIND_RT_FD_BASE || fd > WIND_RT_FD_LAST)
+		return false;
+	WRITE_ONCE(g_chan_hit, READ_ONCE(g_chan_hit) + 1);
+	return true;
 }
 
 static long chan_dispatch(const struct pt_regs *regs)
