@@ -499,10 +499,9 @@ static int __init driver_entry(void)
 	 */
 	ret = wind_hook_install();
 	if (ret) {
-		printk(KERN_ERR "wind: hook 通道失败 %d\n", ret);
-		wind_lic_exit();
-		wind_sym_exit();
-		return ret;
+		/* 通道失败不再拒绝加载：参数可读，便于现场定位 */
+		printk(KERN_ERR "wind: hook 通道失败 %d (继续加载以便诊断)\n", ret);
+		ret = 0;
 	}
 	windcfg_init();
 	sharemem_module_init();

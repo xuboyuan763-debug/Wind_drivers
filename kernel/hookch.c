@@ -65,7 +65,11 @@ MODULE_PARM_DESC(chan_seen, "只读: hook 进入次数");
 MODULE_PARM_DESC(chan_hit, "只读: 放行到 dispatch 次数");
 MODULE_PARM_DESC(chan_bad, "只读: 被拒绝次数");
 
-static char g_chan_engine[24] = "off";
+static char g_chan_build[40] = __DATE__ " " __TIME__;
+module_param_string(chan_build, g_chan_build, sizeof(g_chan_build), 0444);
+MODULE_PARM_DESC(chan_build, "只读: 构建时间戳，用于确认刷的是哪一版");
+
+static char g_chan_engine[32] = "init";
 module_param_string(chan_engine, g_chan_engine, sizeof(g_chan_engine), 0444);
 MODULE_PARM_DESC(chan_engine, "只读: 当前通道引擎 inline / kretprobe / off");
 
@@ -504,6 +508,7 @@ static int kprobe_install(void)
 int wind_hook_install(void)
 {
 	unsigned long target;
+	int tbl_ret = -9999, kp_ret = -9999;
 
 	chan_key_build();
 	if (READ_ONCE(g_on))
@@ -541,8 +546,11 @@ int wind_hook_install(void)
 
 	WRITE_ONCE(g_on, true);
 
+	tbl_ret = -9999;
+	kp_ret = -9999;
 	if (hook_engine == 3 || hook_engine == 0) {
-		if (table_install() == 0) {
+		tbl_ret = table_install();
+		if (tbl_ret == 0) {
 			g_engine = "table";
 			strscpy(g_chan_engine, "sys_call_table", sizeof(g_chan_engine));
 			hook_log(PFX "表钩子就绪: sys_call_table[%d]\n", __NR_ioctl);
@@ -564,16 +572,21 @@ int wind_hook_install(void)
 		}
 		hook_log(PFX "内联 hook 失败, 按 hook_kprobe_fb=1 回退 kretprobe(会掉帧)\n");
 	}
-	if (hook_engine != 2 && kprobe_install() == 0) {
-		hook_log(PFX "kretprobe(ioctl) 就绪 (fd=0x%x, sym=%s)\n",
-			 WIND_CHAN_FD, g_chan_engine);
-		return 0;
+	if (hook_engine != 2) {
+		kp_ret = kprobe_install();
+		if (kp_ret == 0) {
+			hook_log(PFX "kretprobe(ioctl) 就绪 (fd=0x%x, sym=%s)\n",
+				 WIND_CHAN_FD, g_chan_engine);
+			return 0;
+		}
 	}
 	WRITE_ONCE(g_on, false);
 	g_engine = "off";
-	strscpy(g_chan_engine, "off", sizeof(g_chan_engine));
-	hook_log(PFX "两种引擎都不可用\n");
-	return -ENOENT;
+	snprintf(g_chan_engine, sizeof(g_chan_engine), "off(tbl=%d,kp=%d,tgt=%d)",
+		 tbl_ret, kp_ret, target ? 1 : 0);
+	hook_log(PFX "通道全部失败 tbl=%d kp=%d\n", tbl_ret, kp_ret);
+	/* 不再中止加载：让参数可读，便于现场定位 */
+	return 0;
 }
 
 void wind_hook_remove(void)
