@@ -69,10 +69,10 @@ static char g_chan_engine[24] = "off";
 module_param_string(chan_engine, g_chan_engine, sizeof(g_chan_engine), 0444);
 MODULE_PARM_DESC(chan_engine, "只读: 当前通道引擎 inline / kretprobe / off");
 
-static int hook_engine = 1;
+static int hook_engine = 3;
 module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine,
-	"1=kretprobe(默认,最可靠) 2=内联(快, 需符号地址正确) 0=内联优先再回退");
+	"3=改写 sys_call_table(默认,最彻底) 1=仅kretprobe 2=仅内联 0=表->内联->kprobe");
 
 static int hook_kprobe_fb = 1;
 module_param(hook_kprobe_fb, int, 0644);
@@ -248,6 +248,10 @@ int wind_hook_prctl_c(const struct pt_regs *regs, long *out)
 	return 1;
 }
 
+/* 表钩子：sys_call_table[__NR_ioctl] 直接指向本 shim */
+u64 wind_table_orig;
+extern char wind_table_shim[];
+
 extern char wind_hook_tramp[];
 extern char wind_hook_tramp_back[];
 extern char wind_hook_shim[];
@@ -278,6 +282,24 @@ asm(
 "	.word 0\n"
 "	ldr	x16, wind_hook_tramp_back\n"
 "	br	x16\n"
+".global wind_table_shim\n"
+".align 4\n"
+"wind_table_shim:\n"
+"	.inst	0xd50324df\n"          /* bti jc */
+"	stp	x29, x30, [sp, #-32]!\n"
+"	mov	x29, sp\n"
+"	str	x0, [sp, #24]\n"        /* 保存 regs 指针 */
+"	add	x1, sp, #16\n"
+"	bl	wind_hook_prctl_c\n"
+"	cbnz	w0, 1f\n"
+"	ldr	x0, [sp, #24]\n"
+"	ldp	x29, x30, [sp], #32\n"
+"	ldr	x16, wind_table_orig\n"  /* 非本通道 → 跳原始 syscall */
+"	br	x16\n"
+"1:\n"
+"	ldr	x0, [sp, #16]\n"
+"	ldp	x29, x30, [sp], #32\n"
+"	ret\n"
 ".global wind_hook_tramp_back\n"
 ".align 3\n"
 "wind_hook_tramp_back:\n"
@@ -368,6 +390,50 @@ static void inline_remove(void)
 		return;
 	inline_patch(g_target, g_saved, sizeof(g_saved));
 	g_inline = false;
+}
+
+static unsigned long g_sct_slot;   /* &sys_call_table[__NR_ioctl] */
+static unsigned long g_sct_orig;
+
+#ifndef __NR_ioctl
+#define __NR_ioctl 29
+#endif
+
+static int table_install(void)
+{
+	unsigned long sct;
+	unsigned long slot;
+	unsigned long shim = (unsigned long)wind_table_shim;
+	int r;
+
+	sct = wind_kallsyms_lookup_name("sys_call_table");
+	if (!sct) {
+		hook_log(PFX "kallsyms 取不到 sys_call_table\n");
+		return -ENOENT;
+	}
+	slot = sct + (unsigned long)__NR_ioctl * sizeof(unsigned long);
+	g_sct_orig = *(unsigned long *)slot;
+	if (!g_sct_orig) {
+		hook_log(PFX "sys_call_table[%d] 为空, 放弃\n", __NR_ioctl);
+		return -EIO;
+	}
+	wind_table_orig = g_sct_orig;
+
+	r = inline_patch(slot, &shim, sizeof(shim));
+	if (r) {
+		hook_log(PFX "改写 sys_call_table 失败 %d\n", r);
+		return r;
+	}
+	g_sct_slot = slot;
+	return 0;
+}
+
+static void table_remove(void)
+{
+	if (!g_sct_slot || !g_sct_orig)
+		return;
+	inline_patch(g_sct_slot, &g_sct_orig, sizeof(g_sct_orig));
+	g_sct_slot = 0;
 }
 
 static struct kretprobe g_krp;
@@ -480,7 +546,16 @@ int wind_hook_install(void)
 
 	WRITE_ONCE(g_on, true);
 
-	if (hook_engine != 1 && target) {
+	if (hook_engine == 3 || hook_engine == 0) {
+		if (table_install() == 0) {
+			g_engine = "table";
+			strscpy(g_chan_engine, "sys_call_table", sizeof(g_chan_engine));
+			hook_log(PFX "表钩子就绪: sys_call_table[%d]\n", __NR_ioctl);
+			return 0;
+		}
+		hook_log(PFX "表钩子失败, 继续尝试内联/kprobe\n");
+	}
+	if (hook_engine != 1 && hook_engine != 3 && target) {
 		if (inline_install(target) == 0) {
 			strscpy(g_chan_engine, "inline", sizeof(g_chan_engine));
 			hook_log(PFX "内联 ioctl hook 就绪 (fd=0x%x)\n", WIND_CHAN_FD);
@@ -512,6 +587,7 @@ void wind_hook_remove(void)
 		return;
 	WRITE_ONCE(g_on, false);
 	synchronize_rcu();
+	table_remove();
 	inline_remove();
 	if (g_krp.kp.addr) {
 		unregister_kretprobe(&g_krp);
