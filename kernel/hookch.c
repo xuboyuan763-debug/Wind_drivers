@@ -250,7 +250,6 @@ int wind_hook_prctl_c(const struct pt_regs *regs, long *out)
 
 /* 表钩子：sys_call_table[__NR_ioctl] 直接指向本 shim */
 u64 wind_table_orig;
-extern char wind_table_shim[];
 
 extern char wind_hook_tramp[];
 extern char wind_hook_tramp_back[];
@@ -282,24 +281,6 @@ asm(
 "	.word 0\n"
 "	ldr	x16, wind_hook_tramp_back\n"
 "	br	x16\n"
-".global wind_table_shim\n"
-".align 4\n"
-"wind_table_shim:\n"
-"	.inst	0xd50324df\n"          /* bti jc */
-"	stp	x29, x30, [sp, #-32]!\n"
-"	mov	x29, sp\n"
-"	str	x0, [sp, #24]\n"        /* 保存 regs 指针 */
-"	add	x1, sp, #16\n"
-"	bl	wind_hook_prctl_c\n"
-"	cbnz	w0, 1f\n"
-"	ldr	x0, [sp, #24]\n"
-"	ldp	x29, x30, [sp], #32\n"
-"	ldr	x16, wind_table_orig\n"  /* 非本通道 → 跳原始 syscall */
-"	br	x16\n"
-"1:\n"
-"	ldr	x0, [sp, #16]\n"
-"	ldp	x29, x30, [sp], #32\n"
-"	ret\n"
 ".global wind_hook_tramp_back\n"
 ".align 3\n"
 "wind_hook_tramp_back:\n"
@@ -392,6 +373,20 @@ static void inline_remove(void)
 	g_inline = false;
 }
 
+/*
+ * 表项处理函数：纯 C，不做任何汇编 literal 池重定位
+ * （之前用 asm shim 会在模块重定位阶段报 overflow in relocation type 273）
+ */
+long wind_table_c(const struct pt_regs *regs)
+{
+	if (READ_ONCE(g_on) && chan_allowed(regs))
+		return chan_dispatch(regs);
+
+	if (wind_table_orig)
+		return ((long (*)(const struct pt_regs *))wind_table_orig)(regs);
+	return -ENOSYS;
+}
+
 static unsigned long g_sct_slot;   /* &sys_call_table[__NR_ioctl] */
 static unsigned long g_sct_orig;
 
@@ -403,7 +398,7 @@ static int table_install(void)
 {
 	unsigned long sct;
 	unsigned long slot;
-	unsigned long shim = (unsigned long)wind_table_shim;
+	unsigned long shim = (unsigned long)wind_table_c;
 	int r;
 
 	sct = wind_kallsyms_lookup_name("sys_call_table");
