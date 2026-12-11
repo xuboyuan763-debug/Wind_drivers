@@ -65,7 +65,10 @@ MODULE_PARM_DESC(chan_seen, "只读: hook 进入次数");
 MODULE_PARM_DESC(chan_hit, "只读: 放行到 dispatch 次数");
 MODULE_PARM_DESC(chan_bad, "只读: 被拒绝次数");
 
-static char g_chan_build[40] = __DATE__ " " __TIME__;
+#ifndef WIND_BUILD_STAMP
+#define WIND_BUILD_STAMP "dev"
+#endif
+static char g_chan_build[40] = WIND_BUILD_STAMP;
 module_param_string(chan_build, g_chan_build, sizeof(g_chan_build), 0444);
 MODULE_PARM_DESC(chan_build, "只读: 构建时间戳，用于确认刷的是哪一版");
 

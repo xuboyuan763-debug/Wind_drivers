@@ -1,4 +1,5 @@
 # 精简体积: 尺寸优化, 去除 unwinder 表
+ccflags-y += -DWIND_BUILD_STAMP='"$(shell date -u +%Y%m%d-%H%M)-$(shell git -C $(src)/.. rev-parse --short HEAD 2>/dev/null || echo nogit)"'
 ccflags-y += -Os -fno-unwind-tables -fno-asynchronous-unwind-tables
 # 生产构建: 全部日志编译为空 (pr_* / printk / dev_*)
 ccflags-y += -include $(src)/windlog.h
