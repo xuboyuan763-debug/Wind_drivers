@@ -68,11 +68,11 @@ jobs:
             allow_fail: "1"
             mode: full
           - name: android12-5.10.198
-            kernel_version: "5.10.198"
+            kernel_version: "5.10.252"
             urls: >-
               https://android.googlesource.com/kernel/common
               https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
-            ref: android12-5.10.198_r00
+            ref: android12-5.10.252_r00
             zero_versions: "1"
             config: gki_defconfig
             cc: "LLVM=1"
@@ -84,12 +84,12 @@ jobs:
             skip_vmlinux: "1"
             mode: full
           - name: android13-5.15.149
-            kernel_version: "5.15.149"
+            kernel_version: "5.15.167"
             urls: >-
               https://android.googlesource.com/kernel/common
               https://github.com/aosp-mirror/kernel_common.git
               https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
-            ref: android13-5.15.149_r00
+            ref: android13-5.15.167_r00
             zero_versions: "1"
             config: gki_defconfig
             cc: "LLVM=1"

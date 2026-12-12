@@ -96,3 +96,34 @@ x0 = chain
 先只做第 1 步：产出带 `__cfi_check` 的 `.ko`。
 只要 `readelf` 能看到 `__cfi_check`，即使 hook 全关（`init_level=-1`），
 加载也不会再重启 —— 那就是决定性验证。
+
+## 八、九个版本逐一对上（逆向结果）
+
+| 脚本 | 模块大小 | vermagic | CFI 形态 | 入口 |
+|---|---|---|---|---|
+| 5.4.sh | 2,495,792 | 5.4.61-qgki-ga9244def8-dirty | cfi-icall + cfi_jt(46) | sys_ioctl |
+| 5.4b.sh | 2,476,824 | 5.4.191-g7aac66291bd5-dirty | cfi-icall + cfi_jt(46) | sys_ioctl |
+| 5.4c.sh | 2,488,872 | 5.4.191-qgki-g7aac66291bd5-dirty | cfi-icall + cfi_jt(46) | sys_ioctl |
+| 5.10.sh | 2,898,840 | 5.10.252-gcce213662e6a-dirty | cfi-icall + cfi_jt(50) | sys_ioctl |
+| 5.15.sh | 2,965,736 | 5.15.167tg@gnmtl离-00023-g952e16e5fc48-dirty | cfi-icall + cfi_jt(48) | sys_ioctl |
+| 6.1.sh | 2,566,728 | 6.1.112-00034-g226e9f92a06c-dirty | KCFI（__kcfi_typeid_，无 jt） | sys_ioctl |
+| 6.6.sh | 2,022,544 | 6.6.57-4k-gd66e9166bfa1-dirty | KCFI | sys_ioctl |
+| 6.12.sh | 1,665,800 | 6.12.58-android16-6-maybe-dirty-4k | KCFI | sys_ioctl |
+| 6.18.sh | 1,418,552 | 6.18.21-android17-5-maybe-dirty-4k | KCFI | sys_ioctl |
+
+共同点（9/9）：
+1. **全部是 CFI 编译产物**（都有 `__cfi_check`），这是它们在任何 GKI 上都不崩的根本
+2. **全部 hook `sys_ioctl`**（字符串 "Failed to hook sys_ioctl, rc = %d"）
+3. 5.x 用 `cfi-icall + __cfi_jt_*`；6.x 换成 KCFI（`__kcfi_typeid_*`），所以 6.x 无 jt 表
+4. 4.x / 5.4 还有 `qgki` 变体（同一内核的不同 config 分支）
+
+## 九、编译目标对齐
+
+按 RT 的版本把 CI 改成同源编译：
+
+| 我们的条目 | 原 kernel_version | 现在 | ref |
+|---|---|---|---|
+| android12-5.10 | 5.10.198 | **5.10.252** | `android12-5.10.252_r00` |
+| android13-5.15 | 5.15.149 | **5.15.167** | `android13-5.15.167_r00` |
+
+配合 `no_lto=0`（Full LTO）+ `CONFIG_CFI_CLANG=y`，产物才可能带 `__cfi_check`/`__cfi_jt_*`。
