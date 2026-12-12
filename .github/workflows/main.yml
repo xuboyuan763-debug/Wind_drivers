@@ -81,6 +81,7 @@ jobs:
             host_common: "0"
             no_lto: "0"
             lto_jobs: "2"
+            skip_vmlinux: "1"
             mode: full
           - name: android13-5.15.149
             kernel_version: "5.15.149"
@@ -97,6 +98,7 @@ jobs:
             host_common: "0"
             no_lto: "0"
             lto_jobs: "2"
+            skip_vmlinux: "1"
             mode: full
           - name: android11-4.19.157
             kernel_version: "4.19.157"
@@ -422,11 +424,12 @@ jobs:
           else
             # GKI 的模块加载器靠 __cfi_init_module 定位 init，
             # 而 CFI 依赖 LTO，必须显式打开（defconfig+olddefconfig 会自己关掉）
+            # arm64 5.10 没有 ARCH_SUPPORTS_LTO_CLANG_THIN，只能 Full LTO；
+            # 而 Full LTO 链接 vmlinux 会 OOM —— 因此配合 skip_vmlinux 只编模块
             ./scripts/config \
               --disable CONFIG_LTO_NONE \
-              --enable  CONFIG_LTO \
-              --enable  CONFIG_LTO_CLANG \
-              --enable  CONFIG_LTO_CLANG_THIN \
+              --disable CONFIG_LTO_CLANG_THIN \
+              --enable  CONFIG_LTO_CLANG_FULL \
               --enable  CONFIG_CFI_CLANG \
               || true
           fi
