@@ -586,8 +586,14 @@ static void __exit driver_unload(void)
  */
 extern int init_module(void);
 extern void cleanup_module(void);
-unsigned long __cfi_jt_init_module = (unsigned long)&init_module;
-unsigned long __cfi_jt_cleanup_module = (unsigned long)&cleanup_module;
+/*
+ * 用弱符号 + 与工具链一致的类型（const void *[]）：
+ *  - 5.15 等已由 LTO/CFI 生成强符号时，链接器用它的，不冲突
+ *  - 5.10 等未生成时，用这里的数据槽兜底
+ * 内容首元素即 init/cleanup 地址，符合 cfi_init() 的 mod->init = *init 语义
+ */
+const void *__cfi_jt_init_module[] __attribute__((weak)) = { (void *)&init_module };
+const void *__cfi_jt_cleanup_module[] __attribute__((weak)) = { (void *)&cleanup_module };
 
 module_init(driver_entry);
 module_exit(driver_unload);
