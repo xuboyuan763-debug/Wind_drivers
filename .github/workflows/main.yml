@@ -428,8 +428,8 @@ jobs:
             # 而 Full LTO 链接 vmlinux 会 OOM —— 因此配合 skip_vmlinux 只编模块
             ./scripts/config \
               --disable CONFIG_LTO_NONE \
-              --disable CONFIG_LTO_CLANG_THIN \
               --enable  CONFIG_LTO_CLANG_FULL \
+              --enable  CONFIG_LTO_CLANG_THIN \
               --enable  CONFIG_CFI_CLANG \
               || true
           fi
