@@ -67,6 +67,22 @@ jobs:
             skip_vmlinux: "1"
             allow_fail: "1"
             mode: full
+          - name: android12-5.4.191-qgki
+            kernel_version: "5.4.191"
+            urls: >-
+              https://android.googlesource.com/kernel/common
+              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
+            ref: android12-5.4.191_r00
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            host_common: "1"
+            no_lto: "1"
+            localversion: "-qgki-g7aac66291bd5"
+            allow_fail: "1"
+            mode: full
           - name: android12-5.10.198
             kernel_version: "5.10.252"
             urls: >-
@@ -320,7 +336,18 @@ jobs:
           clang --version | head -1
           ld.lld --version
 
+      - name: Use vendored kernel source if present
+        run: |
+          if [ -d "$GITHUB_WORKSPACE/vendor-kernel" ] && [ -f "$GITHUB_WORKSPACE/vendor-kernel/Makefile" ]; then
+            echo "== 使用仓库内 vendor 内核源码"
+            cp -a "$GITHUB_WORKSPACE/vendor-kernel" kernel-src
+            echo "kernel-src 就绪（vendor）"
+          else
+            echo "== 无 vendor 源码，走公开源克隆"
+          fi
+
       - name: Clone kernel source
+        if: ${{ !hashFiles('vendor-kernel/Makefile') }}
         run: |
           SHA="${{ matrix.sha }}"
           REF="${{ matrix.ref }}"
