@@ -577,11 +577,11 @@ static void __exit driver_unload(void)
 	printk("[+] wind: unload done\n");
 }
 /*
- * GKI 的 cfi_init() 通过符号名定位模块 init：
+ * GKI 的 cfi_init() 通过符号名定位模块 init:
  *     init = find_kallsyms_symbol_value(mod, "__cfi_jt_init_module");
- *     if (init) mod->init = *init;      /* *init 才是函数地址 */
- * 而 Ubuntu clang 生成的跳表项叫 "init_module.cfi_jt"（是代码，不是数据槽），
- * 名字与语义都对不上，于是 mod->init 恒为 NULL —— 模块加载成功但 init 不执行。
+ *     if (init) mod->init = *init;   // 解引用后才是函数地址
+ * Ubuntu clang 生成的跳表项叫 "init_module.cfi_jt"（是代码，不是数据槽），
+ * 名字与语义都对不上，于是 mod->init 恒为 NULL，模块加载成功但 init 不执行。
  * 这里补两个数据槽，内容就是 init/cleanup 的地址，名字按 Android GKI 约定。
  */
 extern int init_module(void);
