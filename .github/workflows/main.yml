@@ -62,10 +62,10 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
-            no_lto: "0"
+            no_lto: "1"
             lto_jobs: "2"
-            skip_vmlinux: "1"
             allow_fail: "1"
+            cfi_two_phase: "1"
             mode: full
           - name: android12-5.4.191-qgki
             kernel_version: "5.4.190"
@@ -96,9 +96,9 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
-            no_lto: "0"
+            no_lto: "1"
             lto_jobs: "2"
-            skip_vmlinux: "1"
+            cfi_two_phase: "1"
             mode: full
           - name: android13-5.15.149
             kernel_version: "5.15.167"
@@ -113,9 +113,9 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
-            no_lto: "0"
+            no_lto: "1"
             lto_jobs: "2"
-            skip_vmlinux: "1"
+            cfi_two_phase: "1"
             mode: full
           - name: android11-4.19.157
             kernel_version: "4.19.157"
@@ -619,6 +619,24 @@ jobs:
             echo "::warning::memory.h 落后于 memory.c"
           fi
           exit $missing
+
+      - name: Phase B - enable CFI and re-prepare modules
+        if: matrix.cfi_two_phase == '1'
+        run: |
+          cd kernel-src
+          echo "== 阶段B: 打开 Full LTO + CFI（不重链 vmlinux）"
+          ./scripts/config \
+            --disable CONFIG_LTO_NONE \
+            --enable  CONFIG_LTO_CLANG_FULL \
+            --enable  CONFIG_CFI_CLANG
+          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          for k in LTO_CLANG_FULL LTO_NONE CFI_CLANG; do
+            echo "   $k = $(./scripts/config --state CONFIG_$k 2>/dev/null)"
+          done
+          grep -E "CONFIG_(LTO_CLANG_FULL|CFI_CLANG)[= ]" .config || true
+          echo "== 重新生成模块所需头文件"
+          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_MODPOST_WARN=1 -j"${{ matrix.lto_jobs || 2 }}" modules_prepare
 
       - name: Download license
         uses: actions/download-artifact@v4
