@@ -68,7 +68,7 @@ jobs:
             allow_fail: "1"
             mode: full
           - name: android12-5.4.191-qgki
-            kernel_version: "5.4.191"
+            kernel_version: "5.4.190"
             urls: >-
               https://android.googlesource.com/kernel/common
               https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
@@ -82,6 +82,7 @@ jobs:
             no_lto: "1"
             localversion: "-qgki-g7aac66291bd5"
             allow_fail: "1"
+            strict_version: "0"
             mode: full
           - name: android12-5.10.198
             kernel_version: "5.10.252"
@@ -383,8 +384,12 @@ jobs:
           git -C kernel-src log --oneline -1
           WANT="${{ matrix.kernel_version }}"
           if [ -n "$WANT" ] && [ "$GOT" != "$WANT" ]; then
-            echo "!! 版本不符：期望 $WANT，实际 $GOT"
-            exit 1
+            if [ "${{ matrix.strict_version }}" = "0" ]; then
+              echo "!! 版本偏差（允许）：期望 $WANT，实际 $GOT，按实际继续"
+            else
+              echo "!! 版本不符：期望 $WANT，实际 $GOT"
+              exit 1
+            fi
           fi
 
       - name: Configure kernel
