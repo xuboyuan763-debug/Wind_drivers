@@ -655,6 +655,12 @@ jobs:
           print('      %s' % vm[0].decode())
           PY
 
+      - name: Pad .gnu.linkonce.this_module (struct module slack)
+        run: |
+          cd kernel-src
+          python3 ../tools/pad_this_module.py drivers/wind/wind.ko -n 512
+          readelf -SW drivers/wind/wind.ko | grep this_module
+
       - name: Show module info
         run: |
           KM=kernel-src/drivers/wind/wind.ko
