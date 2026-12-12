@@ -61,7 +61,7 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
-            no_lto: "1"
+            no_lto: "0"
             mode: full
           - name: android12-5.10.198
             kernel_version: "5.10.198"
@@ -75,7 +75,7 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
-            no_lto: "1"
+            no_lto: "0"
             mode: full
           - name: android13-5.15.149
             kernel_version: "5.15.149"
@@ -90,7 +90,7 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
-            no_lto: "1"
+            no_lto: "0"
             mode: full
           - name: android11-4.19.157
             kernel_version: "4.19.157"
@@ -105,7 +105,7 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "1"
-            no_lto: "1"
+            no_lto: "0"
             mode: full
           - name: android11-4.19.191
             kernel_version: "4.19.191"
@@ -120,7 +120,7 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "1"
-            no_lto: "1"
+            no_lto: "0"
             mode: full
           - name: android11-4.19.113
             kernel_version: "4.19.113"
@@ -135,7 +135,7 @@ jobs:
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "1"
-            no_lto: "1"
+            no_lto: "0"
             mode: full
           - name: android14-6.1
             kernel_version: ""
