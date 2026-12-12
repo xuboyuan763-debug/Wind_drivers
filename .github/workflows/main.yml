@@ -67,22 +67,6 @@ jobs:
             skip_vmlinux: "1"
             allow_fail: "1"
             mode: full
-          - name: android12-5.10.233-exact
-            kernel_version: "5.10.233"
-            urls: >-
-              https://android.googlesource.com/kernel/common
-              https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/kernel/common.git
-            ref: android12-5.10.233_r00
-            zero_versions: "0"
-            config: gki_defconfig
-            cc: "LLVM=1"
-            llvmver: "14"
-            llvm_unprefixed: "1"
-            host_common: "0"
-            no_lto: "1"
-            localversion: "-android12-9-g9d81188ebb2f-ab178"
-            device_vermagic_prefix: "5.10.233-android12-9-g9d81188ebb2f-ab178"
-            mode: full
           - name: android12-5.10.198
             kernel_version: "5.10.198"
             urls: >-
