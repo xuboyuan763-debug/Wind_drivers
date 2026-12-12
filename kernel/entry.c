@@ -74,6 +74,11 @@ static const struct kernel_param_ops wind_diag_ops = {
 };
 module_param_cb(diag, &wind_diag_ops, NULL, 0444);
 MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
+static int init_level;
+module_param_named(init_level, init_level, int, 0444);
+MODULE_PARM_DESC(init_level,
+	"初始化层级: 0=sym+lic(最小) 1=+通道 2=+cfg/sharemem/ipibp 3=全部");
+
 static int chan_init_mark;
 module_param_named(chan_init_mark, chan_init_mark, int, 0444);
 MODULE_PARM_DESC(chan_init_mark, "只读: init 执行标记（0x5A5A=driver_entry 已进入）");
@@ -509,32 +514,41 @@ static int __init driver_entry(void)
 	 * 通道尽早建立：一旦失败就直接返回，此时还没有挂任何 kprobe/调试寄存器，
 	 * 不会留下"加载失败但残留 hook"的状态（那种状态卸载时会崩/重启）。
 	 */
-	ret = wind_hook_install();
-	wind_hook_stage("hook-returned");
-	if (ret) {
-		/* 通道失败不再拒绝加载：参数可读，便于现场定位 */
-		printk(KERN_ERR "wind: hook 通道失败 %d (继续加载以便诊断)\n", ret);
-		ret = 0;
+	if (init_level >= 1) {
+		ret = wind_hook_install();
+		wind_hook_stage("hook-returned");
+		if (ret) {
+			/* 通道失败不再拒绝加载：参数可读，便于现场定位 */
+			printk(KERN_ERR "wind: hook 通道失败 %d (继续加载以便诊断)\n", ret);
+			ret = 0;
+		}
 	}
-	windcfg_init();
-	sharemem_module_init();
-	ipibp_init();
-	pagehook_module_init();
-	if (clonebp_module_init() != 0)
-		pr_err("[wind] clonebp init failed\n");
+	if (init_level >= 2) {
+		windcfg_init();
+		sharemem_module_init();
+		ipibp_init();
+	}
+	if (init_level >= 3) {
+		pagehook_module_init();
+		if (clonebp_module_init() != 0)
+			pr_err("[wind] clonebp init failed\n");
+	}
 	if (transport == 0) {
 		printk(KERN_INFO "wind: transport=0, 只做符号解析, 不建通道\n");
-		if (ace_init() != 0)
+		if (init_level >= 3 && ace_init() != 0)
 			pr_warn("[wind] ace init failed\n");
 		return 0;
 	}
-	if (paras_host[0] && strcmp(paras_host, "off"))
+	if (init_level >= 2 && paras_host[0] && strcmp(paras_host, "off"))
 		paras_init(paras_host);
 	printk(KERN_INFO "wind: hook engine=%s state=%d strict=%d\n",
 	       wind_hook_engine(), wind_hook_state(), 0);
-	if (windcfg_hide_driver_on())
-		wind_modhide_init();
-	ks_api_init();
+	if (init_level >= 3) {
+		if (windcfg_hide_driver_on())
+			wind_modhide_init();
+		ks_api_init();
+	}
+printk(KERN_INFO "wind: init 完成 level=%d\n", init_level);
 	return 0;
 }
 static void __exit driver_unload(void)
