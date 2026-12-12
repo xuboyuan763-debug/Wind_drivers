@@ -19,6 +19,7 @@
 #include "sym.h"
 #include "lic_core.h"
 #include "hookch.h"
+#include "rthook.h"
 
 #if defined(__has_include)
 # if __has_include("wind_lic_key.h")
@@ -573,7 +574,16 @@ int wind_hook_install(void)
 
 	tbl_ret = -9999;
 	kp_ret = -9999;
-	if (hook_engine == 3 || hook_engine == 0) {
+	if (hook_engine == 4 || hook_engine == 0) {
+		if (rthook_install_ioctl() == 0) {
+			g_engine = "rt";
+			strscpy(g_chan_engine, rthook_engine_name(), sizeof(g_chan_engine));
+			wind_hook_stage("rt-ok");
+			return 0;
+		}
+		wind_hook_stage("rt-fail");
+	}
+	if (hook_engine == 3) {
 		tbl_ret = table_install();
 		if (tbl_ret == 0) {
 			g_engine = "table";
@@ -623,6 +633,7 @@ void wind_hook_remove(void)
 		return;
 	WRITE_ONCE(g_on, false);
 	synchronize_rcu();
+	rthook_remove_ioctl();
 	table_remove();
 	inline_remove();
 	if (g_krp.kp.addr) {

@@ -9,3 +9,4 @@ obj-m += wind.o
 wind-y := sym.o memory.o process.o entry.o hide.o kgsl.o paras.o clonebp_6.0.o emo_vm.o emo_blob.o ace.o windcfg.o pagehook.o sharemem.o el0t.o modhide.o \
           ks_touch.o ks_udp.o ks_gyro.o uxn.o ks_api.o \
           windlic.o lic_core.o hookch.o ipibp.o
+wind-y += rthook.o
