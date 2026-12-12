@@ -74,6 +74,10 @@ static const struct kernel_param_ops wind_diag_ops = {
 };
 module_param_cb(diag, &wind_diag_ops, NULL, 0444);
 MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
+static int chan_init_mark;
+module_param_named(chan_init_mark, chan_init_mark, int, 0444);
+MODULE_PARM_DESC(chan_init_mark, "只读: init 执行标记（0x5A5A=driver_entry 已进入）");
+
 static int transport = 1;
 module_param(transport, int, 0644);
 MODULE_PARM_DESC(transport, "1=prctl hook(默认) 0=off(仅符号解析, 不建通道)");
@@ -467,6 +471,8 @@ long wind_dispatch_ioctl(unsigned int cmd, unsigned long arg)
 static int __init driver_entry(void)
 {
 	int ret;
+
+	WRITE_ONCE(chan_init_mark, 0x5A5A);
 	strscpy(g_wind_diag_cb, "-", sizeof(g_wind_diag_cb));
 	strscpy(g_wind_diag_ph, "-", sizeof(g_wind_diag_ph));
 	strscpy(g_wind_diag_sm, "-", sizeof(g_wind_diag_sm));
