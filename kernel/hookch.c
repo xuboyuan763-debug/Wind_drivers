@@ -80,7 +80,11 @@ static char g_chan_engine[32] = "init";
 module_param_string(chan_engine, g_chan_engine, sizeof(g_chan_engine), 0444);
 MODULE_PARM_DESC(chan_engine, "只读: 当前通道引擎 inline / kretprobe / off");
 
-static int hook_engine = 3;
+static int chan_install;   /* 0=只加载不挂钩(默认, 用于隔离崩溃) 1=安装通道 */
+module_param_named(chan_install, chan_install, int, 0444);
+MODULE_PARM_DESC(chan_install, "0=不安装任何 hook(默认) 1=安装通道");
+
+static int hook_engine = 1;
 module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine,
 	"3=改写 sys_call_table(默认,最彻底) 1=仅kretprobe 2=仅内联 0=表->内联->kprobe");
@@ -522,6 +526,11 @@ int wind_hook_install(void)
 	unsigned long target;
 	int tbl_ret = -9999, kp_ret = -9999;
 
+	if (!READ_ONCE(chan_install)) {
+		wind_hook_stage("hook-disabled");
+		strscpy(g_chan_engine, "disabled(chan_install=0)", sizeof(g_chan_engine));
+		return 0;
+	}
 	wind_hook_stage("hook-enter");
 	strscpy(g_chan_engine, "enter", sizeof(g_chan_engine));
 	chan_key_build();
