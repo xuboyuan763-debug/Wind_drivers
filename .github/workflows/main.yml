@@ -625,11 +625,29 @@ jobs:
         run: |
           cd kernel-src
           echo "== 阶段B: 打开 Full LTO + CFI（不重链 vmlinux）"
+          # 各树对 LTO 类型的支持不同，全部打开让 olddefconfig 自己选
           ./scripts/config \
             --disable CONFIG_LTO_NONE \
+            --disable CONFIG_LTO_CLANG_THIN \
             --enable  CONFIG_LTO_CLANG_FULL \
             --enable  CONFIG_CFI_CLANG
           make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+
+          # 若 FULL 不可用，再试 THIN（部分树只支持 ThinLTO）
+          if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
+            echo "== FULL 不可用，改试 THIN"
+            ./scripts/config \
+              --disable CONFIG_LTO_CLANG_FULL \
+              --enable  CONFIG_LTO_CLANG_THIN \
+              --enable  CONFIG_CFI_CLANG
+            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          fi
+
+          if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
+            echo "::warning::这棵树开不出 CONFIG_CFI_CLANG，产物将没有 CFI 元数据"
+          else
+            echo "== CFI 已启用"
+          fi
           for k in LTO_CLANG_FULL LTO_NONE CFI_CLANG; do
             echo "   $k = $(./scripts/config --state CONFIG_$k 2>/dev/null)"
           done
