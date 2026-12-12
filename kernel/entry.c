@@ -607,8 +607,15 @@ extern void cleanup_module(void);
  * 符号地址处存的就是 init/cleanup 的指针，符合 cfi_init() 的
  *   init = find_symbol_value(mod, "__cfi_jt_init_module"); mod->init = *init;
  */
-const void *__cfi_jt_init_module __attribute__((weak)) = (void *)&init_module;
-const void *__cfi_jt_cleanup_module __attribute__((weak)) = (void *)&cleanup_module;
+#if !IS_ENABLED(CONFIG_CFI_CLANG)
+/*
+ * 仅在未启用 CFI 的树上自己补（那些树的工具链不会生成这两个符号）。
+ * 启用 CFI 的树（5.15 等）由编译器生成同名强符号，这里必须完全跳过，
+ * 否则同一编译单元会报 redefinition。
+ */
+const void *__cfi_jt_init_module = (void *)&init_module;
+const void *__cfi_jt_cleanup_module = (void *)&cleanup_module;
+#endif
 
 module_init(driver_entry);
 module_exit(driver_unload);
