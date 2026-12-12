@@ -430,9 +430,12 @@ jobs:
             ./scripts/config \
               --disable CONFIG_LTO_NONE \
               --enable  CONFIG_LTO_CLANG_FULL \
-              --enable  CONFIG_LTO_CLANG_THIN \
               --enable  CONFIG_CFI_CLANG \
               || true
+            echo "== 应用后（olddefconfig 前）"
+            for k in LTO_CLANG_FULL LTO_NONE CFI_CLANG; do
+              echo "   $k = $(./scripts/config --state CONFIG_$k 2>/dev/null)"
+            done
           fi
 
           make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
