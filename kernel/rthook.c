@@ -12,6 +12,26 @@
 #include "hookch.h"
 #include "rthook.h"
 
+/*
+ * CFI 兼容：内核的跨模块间接调用会走 mod->cfi_check
+ * （cfi_init(): mod->cfi_check = find_kallsyms_symbol_value(mod, "__cfi_check")）。
+ * 未启用 CFI 编译的模块没有这个符号，内核就会拿到 NULL / 类型不匹配 → BUG。
+ * 这里提供宽松实现：校验一律放行（等价 RT 的 bypass_cfi）。
+ */
+#if !IS_ENABLED(CONFIG_CFI_CLANG)
+int __cfi_check(u64 typeid, void *addr, void *diag)
+{
+	(void)typeid; (void)addr; (void)diag;
+	return 0;
+}
+void __cfi_check_fail(void *addr) { (void)addr; }
+void __cfi_slowpath(u64 typeid, void *addr)
+{
+	(void)typeid; (void)addr;
+}
+#endif
+
+
 #ifndef __NR_ioctl
 #define __NR_ioctl 29
 #endif

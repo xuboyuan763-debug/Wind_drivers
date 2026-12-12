@@ -85,7 +85,7 @@ static int chan_install;   /* 0=只加载不挂钩(默认, 用于隔离崩溃) 1
 module_param_named(chan_install, chan_install, int, 0444);
 MODULE_PARM_DESC(chan_install, "0=不安装任何 hook(默认) 1=安装通道");
 
-static int hook_engine = 1;
+static int hook_engine = 4;
 module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine,
 	"3=改写 sys_call_table(默认,最彻底) 1=仅kretprobe 2=仅内联 0=表->内联->kprobe");
