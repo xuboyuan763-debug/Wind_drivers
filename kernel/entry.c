@@ -587,13 +587,14 @@ static void __exit driver_unload(void)
 extern int init_module(void);
 extern void cleanup_module(void);
 /*
- * 用弱符号 + 与工具链一致的类型（const void *[]）：
- *  - 5.15 等已由 LTO/CFI 生成强符号时，链接器用它的，不冲突
- *  - 5.10 等未生成时，用这里的数据槽兜底
- * 内容首元素即 init/cleanup 地址，符合 cfi_init() 的 mod->init = *init 语义
+ * 用弱符号 + 与工具链完全一致的类型（标量 const void *）：
+ *  - 5.15 等已由 LTO/CFI 生成同名强符号时，链接器取它的，不冲突
+ *  - 5.10 / 5.4 等未生成时，用这个数据槽兜底
+ * 符号地址处存的就是 init/cleanup 的指针，符合 cfi_init() 的
+ *   init = find_symbol_value(mod, "__cfi_jt_init_module"); mod->init = *init;
  */
-const void *__cfi_jt_init_module[] __attribute__((weak)) = { (void *)&init_module };
-const void *__cfi_jt_cleanup_module[] __attribute__((weak)) = { (void *)&cleanup_module };
+const void *__cfi_jt_init_module __attribute__((weak)) = (void *)&init_module;
+const void *__cfi_jt_cleanup_module __attribute__((weak)) = (void *)&cleanup_module;
 
 module_init(driver_entry);
 module_exit(driver_unload);
