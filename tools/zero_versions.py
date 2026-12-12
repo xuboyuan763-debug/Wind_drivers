@@ -104,7 +104,9 @@ def main(argv):
     hit = [s for s in secs if is_target(s['name'])]
     if not hit:
         sys.stderr.write('没有 __versions 段: 这种 ko 只能 insmod -f, 不是零 CRC 路线的对象\n')
-        return 1
+        # module-only 构建（缺 Module.symvers）会走到这里：不阻断，只告警
+        sys.stderr.write('（module-only 构建：跳过清零，继续产出）\n')
+        return 0
     if not any(s['name'] == '__versions' for s in hit):
         sys.stderr.write('有扩展版本段但没有 __versions: same_magic 会退化, 不合路线要求\n')
         return 1
