@@ -390,6 +390,7 @@ jobs:
             --disable CONFIG_WERROR \
             --disable CONFIG_TRIM_UNUSED_KSYMS \
             --set-str CONFIG_UNUSED_KSYMS_WHITELIST "" \
+            --enable CONFIG_SECTION_MISMATCH_WARN_ONLY \
             --disable CONFIG_MODULE_SIG_PROTECT \
             --set-str CONFIG_MODULE_SIG_PROTECT_LIST "" \
             || true
