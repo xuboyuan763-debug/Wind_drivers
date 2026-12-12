@@ -512,7 +512,11 @@ jobs:
       - name: Check CFI / module_layout / key symbols
         run: |
           cd kernel-src
-          grep -E "CONFIG_CFI_CLANG|CONFIG_LTO_CLANG|CONFIG_LTO_CLANG_THIN" .config || echo "!! CFI/LTO 未启用"
+          echo "== LTO/CFI 关键项"
+          grep -E "CONFIG_(CC_IS_CLANG|LD_IS_LLD|HAS_LTO_CLANG|LTO|LTO_NONE|LTO_CLANG|LTO_CLANG_THIN|LTO_CLANG_FULL|CFI_CLANG|KALLSYMS)[= ]" .config || true
+          for k in LTO_CLANG_FULL LTO_CLANG_THIN CFI_CLANG LTO_NONE; do
+            echo "   state $k = $(./scripts/config --state CONFIG_$k 2>/dev/null)"
+          done
           grep -E "module_layout" Module.symvers || echo "!! module_layout 不在 Module.symvers"
           for sym in register_kprobe unregister_kprobe filp_open kernel_read; do
             if grep -qE "^[^[:space:]]+[[:space:]]+$sym[[:space:]]" Module.symvers; then

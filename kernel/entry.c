@@ -478,6 +478,9 @@ static int __init driver_entry(void)
 	int ret;
 
 	WRITE_ONCE(chan_init_mark, 0x5A5A);
+	/* init_level < 0：空 init，只验证“内核调用模块 init”这条路径本身是否可用 */
+	if (init_level < 0)
+		return 0;
 	strscpy(g_wind_diag_cb, "-", sizeof(g_wind_diag_cb));
 	strscpy(g_wind_diag_ph, "-", sizeof(g_wind_diag_ph));
 	strscpy(g_wind_diag_sm, "-", sizeof(g_wind_diag_sm));
