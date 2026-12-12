@@ -39,6 +39,7 @@ struct wind_chan_frame {
 #define WIND_CHAN_MAGIC 0x31465357u
 
 int  wind_hook_install(void);
+void wind_hook_stage(const char *s);
 void wind_hook_remove(void);
 int  wind_hook_state(void);
 const char *wind_hook_engine(void);

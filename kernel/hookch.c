@@ -72,6 +72,10 @@ static char g_chan_build[40] = WIND_BUILD_STAMP;
 module_param_string(chan_build, g_chan_build, sizeof(g_chan_build), 0444);
 MODULE_PARM_DESC(chan_build, "只读: 构建时间戳，用于确认刷的是哪一版");
 
+static char g_chan_stage[48] = "boot";
+module_param_string(chan_stage, g_chan_stage, sizeof(g_chan_stage), 0444);
+MODULE_PARM_DESC(chan_stage, "只读: 初始化阶段标记");
+
 static char g_chan_engine[32] = "init";
 module_param_string(chan_engine, g_chan_engine, sizeof(g_chan_engine), 0444);
 MODULE_PARM_DESC(chan_engine, "只读: 当前通道引擎 inline / kretprobe / off");
@@ -119,6 +123,11 @@ static void chan_key_build(void)
 	lic_hmac_sha256((const lic_u8 *)buf, n, (const lic_u8 *)tag,
 			sizeof(tag) - 1, g_chan_key);
 	g_chan_key_ok = true;
+}
+
+void wind_hook_stage(const char *s)
+{
+	strscpy(g_chan_stage, s, sizeof(g_chan_stage));
 }
 
 void wind_hook_chan_key(const u8 **key, unsigned int *len)
@@ -513,9 +522,13 @@ int wind_hook_install(void)
 	unsigned long target;
 	int tbl_ret = -9999, kp_ret = -9999;
 
+	wind_hook_stage("hook-enter");
+	strscpy(g_chan_engine, "enter", sizeof(g_chan_engine));
 	chan_key_build();
-	if (READ_ONCE(g_on))
+	if (READ_ONCE(g_on)) {
+		wind_hook_stage("hook-already-on");
 		return 0;
+	}
 
 	target = wind_kallsyms_lookup_name("__arm64_sys_ioctl.cfi_jt");
 	if (!target)
@@ -556,10 +569,12 @@ int wind_hook_install(void)
 		if (tbl_ret == 0) {
 			g_engine = "table";
 			strscpy(g_chan_engine, "sys_call_table", sizeof(g_chan_engine));
+			wind_hook_stage("table-ok");
 			hook_log(PFX "表钩子就绪: sys_call_table[%d]\n", __NR_ioctl);
 			return 0;
 		}
-		hook_log(PFX "表钩子失败, 继续尝试内联/kprobe\n");
+		hook_log(PFX "表钩子失败 %d, 继续尝试内联/kprobe\n", tbl_ret);
+		wind_hook_stage("table-fail");
 	}
 	if (hook_engine != 1 && hook_engine != 3 && target) {
 		if (inline_install(target) == 0) {
@@ -588,6 +603,7 @@ int wind_hook_install(void)
 	snprintf(g_chan_engine, sizeof(g_chan_engine), "off(tbl=%d,kp=%d,tgt=%d)",
 		 tbl_ret, kp_ret, target ? 1 : 0);
 	hook_log(PFX "通道全部失败 tbl=%d kp=%d\n", tbl_ret, kp_ret);
+		wind_hook_stage("all-fail");
 	/* 不再中止加载：让参数可读，便于现场定位 */
 	return 0;
 }

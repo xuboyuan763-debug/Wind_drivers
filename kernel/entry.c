@@ -485,19 +485,26 @@ static int __init driver_entry(void)
 	       offsetof(struct mm_struct, task_size));
 	printk(KERN_INFO "wind: layout2 mm_struct.pgd=%zu  (编译期值; 设备侧真值用 tools/btf_offsets.py 量)\n",
 	       offsetof(struct mm_struct, pgd));
+	wind_hook_stage("entry");
 	ret = wind_sym_init();
-	if (ret)
+	if (ret) {
+		wind_hook_stage("sym-fail");
 		return ret;
+	}
+	wind_hook_stage("sym-ok");
 	ret = wind_lic_init();
 	if (ret) {
+		wind_hook_stage("lic-fail");
 		wind_sym_exit();
 		return ret;
 	}
+	wind_hook_stage("lic-ok");
 	/*
 	 * 通道尽早建立：一旦失败就直接返回，此时还没有挂任何 kprobe/调试寄存器，
 	 * 不会留下"加载失败但残留 hook"的状态（那种状态卸载时会崩/重启）。
 	 */
 	ret = wind_hook_install();
+	wind_hook_stage("hook-returned");
 	if (ret) {
 		/* 通道失败不再拒绝加载：参数可读，便于现场定位 */
 		printk(KERN_ERR "wind: hook 通道失败 %d (继续加载以便诊断)\n", ret);
