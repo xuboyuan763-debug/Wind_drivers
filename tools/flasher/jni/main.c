@@ -100,6 +100,8 @@ struct cfg {
 	int  gyro;
 	int  paras;
 	int  transport;	/* 1=hook 通道(ioctl) 2=共享页(WD) */
+	int  touch;	/* 1=开启触摸注入 */
+	int  touch_mode;	/* 0=接管真实触摸 1=新建虚拟触控 */
 };
 
 static int brand_is_oppo(void)
@@ -126,6 +128,8 @@ static void cfg_defaults(struct cfg *c)
 {
 	memset(c, 0, sizeof(*c));
 	c->transport    = 1;
+	c->touch        = 1;
+	c->touch_mode   = 0;
 	c->hide_driver   = 1;
 	c->hide_pid      = 1;
 	c->hide_gpu      = 1;
@@ -466,6 +470,27 @@ int main(int argc, char **argv)
 
 	section(">>>游戏检测功能<<<");
 	c.gyro     = ask01("陀螺仪控制", 1);
+
+	section(">>>触摸注入<<<");
+	c.touch = ask01("开启触摸注入", 1);
+	if (c.touch) {
+		printf("%s(0) %s(1)\n",
+		       "接管真实触摸设备", "新建虚拟触控设备");
+		printf(TAG " " K_YEL "触摸方式" K_RST " " K_DIM "[0-1] 默认:0：" K_RST);
+		fflush(stdout);
+		if (read_line(line, sizeof(line)) == 0 && line[0]) {
+			int v = atoi(line);
+
+			c.touch_mode = (v == 1) ? 1 : 0;
+		} else {
+			c.touch_mode = 0;
+		}
+		if (c.touch_mode == 0)
+			k_dim("接管：hook 真实触摸设备读取，替换事件");
+		else
+			k_dim("新建：自建虚拟触控设备上报");
+	}
+
 	c.hide_pid = ask01("进程隐藏", 1);
 	c.hide_gpu = ask01("GPU隐藏", 1);
 
@@ -506,8 +531,8 @@ do_load:
 
 	{
 		char a_hd[32], a_hp[32], a_hg[32], a_ob[32], a_fl[32], a_gy[32];
-		char a_ps[32], a_kp[320], a_tr[32];
-		char *ins[12];
+		char a_ps[32], a_kp[320], a_tr[32], a_tc[32], a_tm[32];
+		char *ins[14];
 		int rc;
 
 		snprintf(a_hd, sizeof(a_hd), "hide_driver=%d",   c.hide_driver);
@@ -519,6 +544,8 @@ do_load:
 		snprintf(a_ps, sizeof(a_ps), "paras=%s",
 			 kParasArg[(c.paras >= 0 && c.paras < PARAS_CNT) ? c.paras : 0]);
 		snprintf(a_tr, sizeof(a_tr), "transport=%d",     c.transport ? c.transport : 1);
+		snprintf(a_tc, sizeof(a_tc), "touch=%d",          c.touch ? 1 : 0);
+		snprintf(a_tm, sizeof(a_tm), "touch_mode=%d",     c.touch ? (c.touch_mode ? 1 : 0) : 0);
 		snprintf(a_kp, sizeof(a_kp), "ko_path=%s",       ko);
 
 		ins[0]  = "insmod";
@@ -531,8 +558,10 @@ do_load:
 		ins[7]  = a_gy;
 		ins[8]  = a_ps;
 		ins[9]  = a_tr;
-		ins[10] = a_kp;
-		ins[11] = NULL;
+		ins[10] = a_tc;
+		ins[11] = a_tm;
+		ins[12] = a_kp;
+		ins[13] = NULL;
 
 		rc = run(ins);
 		if (rc != 0) {

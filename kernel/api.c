@@ -9,10 +9,44 @@
 #include "udp.h"
 #include "gyro.h"
 #include "uxn.h"
+#include "vinput.h"
+#include "ks_abi.h"
+
+/*
+ * 触摸方案选择
+ *   touch=0        关闭触摸注入
+ *   touch=1 mode=0 接管：hook 真实触摸设备的 read，替换事件（touch.c）
+ *   touch=1 mode=1 新建：自建 input_dev 上报（vinput.c）
+ */
+static int g_touch_on;
+static int g_touch_mode;
+module_param_named(touch, g_touch_on, int, 0644);
+module_param_named(touch_mode, g_touch_mode, int, 0644);
+MODULE_PARM_DESC(touch, "1=开启触摸注入 0=关闭");
+MODULE_PARM_DESC(touch_mode, "0=接管真实触摸设备 1=新建虚拟触控设备");
+
 
 long ks_api_touch(void __user *arg)
 {
-	return touch_event(arg);
+	struct touch_event_req req;
+	long r;
+
+	if (!g_touch_on)
+		return -EOPNOTSUPP;
+	if (g_touch_mode == 0)
+		return touch_event(arg);
+
+	/* 新建模式：自己维护 input_dev，不碰厂商驱动 */
+	if (!wind_vinput_active()) {
+		r = wind_vinput_init(0);
+		if (r)
+			return r;
+	}
+	if (!arg)
+		return -EINVAL;
+	if (copy_from_user(&req, arg, sizeof(req)))
+		return -EFAULT;
+	return wind_vinput_event(req.slot, req.x, req.y, req.down != 0);
 }
 
 long ks_api_touch_status(void __user *arg)
