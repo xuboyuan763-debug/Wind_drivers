@@ -26,7 +26,7 @@
 #include <linux/version.h>
 
 #include "ks_abi.h"
-#include "ks_gyro.h"
+#include "gyro.h"
 
 #ifndef __aarch64__
 #error "KS gyro uprobe requires ARM64"

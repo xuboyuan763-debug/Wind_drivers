@@ -21,13 +21,15 @@
 #include "kgsl.h"
 #include "sym.h"
 #include "hookch.h"
+#include "chan_shared.h"
+#include "ptedbg.h"
 #include "ipibp.h"
 #include "paras.h"
 #include "clonebp.h"
 #include "pagehook.h"
 #include "sharemem.h"
 #include "modhide.h"
-#include "ks_api.h"
+#include "api.h"
 #include <linux/rcupdate.h>
 bool g_wind_unloading;
 static struct driver_session *g_sess;
@@ -531,6 +533,8 @@ static int __init driver_entry(void)
 		sharemem_module_init();
 		ipibp_init();
 	}
+	if (init_level >= 2)
+		wind_pt_init();
 	if (init_level >= 3) {
 		pagehook_module_init();
 		if (clonebp_module_init() != 0)
@@ -541,6 +545,11 @@ static int __init driver_entry(void)
 		if (init_level >= 3 && ace_init() != 0)
 			pr_warn("[wind] ace init failed\n");
 		return 0;
+	}
+	/* transport=2：共享页通道（不挂 hook，不依赖 CFI） */
+	if (init_level >= 1 && transport == 2) {
+		if (wind_chan_shared_start() == 0)
+			wind_hook_stage("shared-chan-ok");
 	}
 	if (init_level >= 2 && paras_host[0] && strcmp(paras_host, "off"))
 		paras_init(paras_host);
@@ -582,6 +591,8 @@ static void __exit driver_unload(void)
 	printk("[+] wind: -paras\n");
 	wind_hook_remove();
 	ipibp_exit();
+	wind_chan_shared_stop();
+	wind_pt_exit();
 	printk("[+] wind: -nl\n");
 	wind_map_cache_purge();
 	printk("[+] wind: -maps\n");

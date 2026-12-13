@@ -20,7 +20,7 @@
 #include <linux/workqueue.h>
 
 #include "ks_abi.h"
-#include "ks_touch.h"
+#include "touch.h"
 
 #define TOUCH_MAX_SLOTS 10
 #define TOUCH_MAX_EVENTS 256

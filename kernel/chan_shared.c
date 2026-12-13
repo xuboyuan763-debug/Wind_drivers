@@ -1,0 +1,306 @@
+#include <linux/module.h>
+#include <linux/kernel.h>
+#include <linux/kthread.h>
+#include <linux/sched.h>
+#include <linux/sched/mm.h>
+#include <linux/sched/signal.h>
+#include <linux/sched/task.h>
+#include <linux/mm.h>
+#include <linux/gfp.h>
+#include <linux/delay.h>
+#include <linux/slab.h>
+#include <linux/version.h>
+#include <linux/pid.h>
+#include <linux/rcupdate.h>
+
+#include "chan_shared.h"
+#include "comm.h"
+#include "memory.h"
+
+/*
+ * 设备适配：get_user_pages_remote 在 5.10..6.18 之间改过签名，
+ * 这里按内核版本分支（与参考实现一致的思路）。
+ *   5.10 ~ 6.4 : (mm, start, nr, gup_flags, pages, vmas, locked)
+ *   6.5  ~     : 去掉最后的 locked 参数
+ */
+static int chan_pin_page(struct mm_struct *mm, unsigned long va,
+			 struct page **page)
+{
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 5, 0)
+	int n = get_user_pages_remote(mm, va, 1, FOLL_WRITE, page, NULL);
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(5, 9, 0)
+	int n = get_user_pages_remote(mm, va, 1, FOLL_WRITE, page, NULL, NULL);
+#else
+	int n = get_user_pages_remote(NULL, mm, va, 1, FOLL_WRITE, page, NULL, NULL);
+#endif
+	return n == 1 ? 0 : (n < 0 ? n : -EFAULT);
+}
+
+static void chan_unpin_page(struct page *page)
+{
+	if (page) {
+		unlock_page(page);
+		put_page(page);
+	}
+}
+
+/* 参考实现的进程名约定；可用参数改成自己的 */
+static char g_comm[TASK_COMM_LEN] = "LS";
+module_param_string(chan_comm, g_comm, sizeof(g_comm), 0644);
+MODULE_PARM_DESC(chan_comm, "共享页通道的客户端进程名（默认 LS）");
+
+static unsigned long g_page_va = 0x2025827000UL;
+module_param_named(chan_page_va, g_page_va, ulong, 0644);
+MODULE_PARM_DESC(chan_page_va, "用户态请求页的固定地址（默认 0x2025827000）");
+
+static struct task_struct *g_conn_task;
+static struct task_struct *g_disp_task;
+static struct task_struct *g_proc;        /* 已连接的客户端 */
+static struct mm_struct  *g_mm;
+static struct page	   *g_page;
+static struct wind_chan_req *g_req;       /* 内核侧映射 */
+static int g_stop;
+
+static inline int comm_match(const char *comm)
+{
+	return g_comm[0] && !strncmp(comm, g_comm, strlen(g_comm));
+}
+
+static int chan_attach(struct task_struct *task)
+{
+	struct mm_struct *mm = get_task_mm(task);
+	struct page *page = NULL;
+	int r;
+
+	if (!mm)
+		return -EINVAL;
+
+	mmap_read_lock(mm);
+	r = chan_pin_page(mm, g_page_va, &page);
+	mmap_read_unlock(mm);
+	if (r) {
+		mmput(mm);
+		return r;
+	}
+
+	g_mm = mm;
+	g_page = page;
+	g_proc = get_task_struct(task);
+	g_req = (struct wind_chan_req *)(uintptr_t)page_address(page);
+	/* 首次连接清一次控制区，避免残留请求 */
+	memset((void *)g_req, 0, sizeof(*g_req));
+
+	pr_info("wind-chan: 已连接 %s (tgid=%d) page=%px va=%lx\n",
+		g_comm, task->tgid, g_req, g_page_va);
+	return 0;
+}
+
+static void chan_detach(void)
+{
+	if (g_proc) {
+		put_task_struct(g_proc);
+		g_proc = NULL;
+	}
+	chan_unpin_page(g_page);
+	g_page = NULL;
+	g_req = NULL;
+	if (g_mm) {
+		mmput(g_mm);
+		g_mm = NULL;
+	}
+}
+
+/* ---------------- 请求处理 ---------------- */
+static long chan_do_vmem(struct wind_chan_req *q, int write)
+{
+	struct task_struct *t;
+	struct mm_struct *mm;
+	unsigned long left = q->rw.size;
+	u64 ua = q->rw.addr, ub = q->rw.buf;
+	int done = 0;
+
+	if (!left || left > (64UL << 20))
+		return -EINVAL;
+
+	rcu_read_lock();
+	t = find_task_by_vpid(q->tgid);
+	if (t)
+		get_task_struct(t);
+	rcu_read_unlock();
+	if (!t)
+		return -ESRCH;
+
+	mm = get_task_mm(t);
+	put_task_struct(t);
+	if (!mm)
+		return -EINVAL;
+
+	while (left) {
+		u8 tmp[256];
+		size_t n = left > sizeof(tmp) ? sizeof(tmp) : left;
+		bool ok;
+
+		if (write) {
+			if (copy_from_user(tmp, (void __user *)(uintptr_t)ub, n))
+				break;
+			ok = wind_write_process_va(mm, ua, tmp, n);
+		} else {
+			ok = wind_read_process_va(mm, ua, tmp, n);
+			if (ok && copy_to_user((void __user *)(uintptr_t)ub, tmp, n))
+				ok = false;
+		}
+		if (!ok)
+			break;
+		ua += n; ub += n; left -= n; done += n;
+	}
+	mmput(mm);
+	return done ? done : -EFAULT;
+}
+
+static void chan_handle(struct wind_chan_req *q)
+{
+	long ret = -EINVAL;
+
+	switch (q->op) {
+	case WREQ_VMEM_READ:
+		ret = chan_do_vmem(q, 0);
+		break;
+	case WREQ_VMEM_WRITE:
+		ret = chan_do_vmem(q, 1);
+		break;
+	case WREQ_VMEM_INFO:
+		ret = wind_dispatch_ioctl(OP_MODULE_BASE, (unsigned long)q->arg0);
+		break;
+	case WREQ_IOCTL_OP:
+		ret = wind_dispatch_ioctl((unsigned int)q->arg0,
+					  (unsigned long)q->arg1);
+		break;
+	case WREQ_EXIT:
+		g_stop = 1;
+		ret = 0;
+		break;
+	default:
+		break;
+	}
+	q->status = (int)ret;
+}
+
+/* ---------------- 连接线程 ---------------- */
+static int chan_conn_fn(void *unused)
+{
+	while (!kthread_should_stop() && !READ_ONCE(g_stop)) {
+		struct task_struct *t;
+
+		if (!g_proc) {
+			rcu_read_lock();
+			for_each_process(t) {
+				if (t == g_proc)
+					continue;
+				if (!comm_match(t->comm))
+					continue;
+				get_task_struct(t);
+				rcu_read_unlock();
+				if (chan_attach(t))
+					pr_info("wind-chan: 连接 %s 失败\n", g_comm);
+				put_task_struct(t);
+				rcu_read_lock();
+			}
+			rcu_read_unlock();
+			msleep(200);
+			continue;
+		}
+		/* 客户端退出则断开，等下一次连接 */
+		if (g_proc->flags & PF_EXITING) {
+			pr_info("wind-chan: 客户端退出，断开\n");
+			chan_detach();
+			continue;
+		}
+		msleep(500);
+	}
+	return 0;
+}
+
+/* ---------------- 调度线程 ---------------- */
+static int chan_disp_fn(void *unused)
+{
+	unsigned int idle = 0;
+
+	while (!kthread_should_stop() && !READ_ONCE(g_stop)) {
+		struct wind_chan_req *q = g_req;
+
+		if (!q) {
+			msleep(50);
+			continue;
+		}
+		if (!__atomic_load_n(&q->kernel, __ATOMIC_ACQUIRE)) {
+			if (++idle > 4000) {
+				idle = 0;
+				usleep_range(200, 400);
+			} else {
+				cpu_relax();
+			}
+			continue;
+		}
+		idle = 0;
+		__atomic_store_n(&q->kernel, 0, __ATOMIC_RELAXED);
+		chan_handle(q);
+		__atomic_store_n(&q->user, 1, __ATOMIC_RELEASE);
+	}
+	return 0;
+}
+
+int wind_chan_shared_start(void)
+{
+	if (g_disp_task)
+		return 0;
+
+	WRITE_ONCE(g_stop, 0);
+
+	/* 线程名伪装成内核既有的名字，避免被枚举发现 */
+	g_conn_task = kthread_run(chan_conn_fn, NULL, "ext4-rsv-conver");
+	if (IS_ERR(g_conn_task)) {
+		int r = PTR_ERR(g_conn_task);
+
+		g_conn_task = NULL;
+		return r;
+	}
+	g_disp_task = kthread_run(chan_disp_fn, NULL, "ext4-rsv-conver");
+	if (IS_ERR(g_disp_task)) {
+		int r = PTR_ERR(g_disp_task);
+
+		g_disp_task = NULL;
+		kthread_stop(g_conn_task);
+		g_conn_task = NULL;
+		return r;
+	}
+	pr_info("wind-chan: 共享页通道就绪 (va=0x%lx comm=%s)\n", g_page_va, g_comm);
+	return 0;
+}
+
+void wind_chan_shared_stop(void)
+{
+	WRITE_ONCE(g_stop, 1);
+	if (g_disp_task) {
+		kthread_stop(g_disp_task);
+		g_disp_task = NULL;
+	}
+	if (g_conn_task) {
+		kthread_stop(g_conn_task);
+		g_conn_task = NULL;
+	}
+	chan_detach();
+}
+
+int wind_chan_shared_state(void)
+{
+	return g_req ? 2 : (g_disp_task ? 1 : 0);
+}
+
+void wind_chan_shared_info(struct wind_chan_info *out)
+{
+	if (!out)
+		return;
+	out->page_va = g_page_va;
+	out->tgid = g_proc ? g_proc->tgid : -1;
+	out->alive = wind_chan_shared_state();
+}

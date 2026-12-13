@@ -24,7 +24,7 @@
 #include <net/sock.h>
 
 #include "ks_abi.h"
-#include "ks_udp.h"
+#include "udp.h"
 
 #define UDP_CAP_RING 256U
 

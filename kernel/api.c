@@ -4,10 +4,10 @@
 #include <linux/kernel.h>
 #include <linux/uaccess.h>
 
-#include "ks_api.h"
-#include "ks_touch.h"
-#include "ks_udp.h"
-#include "ks_gyro.h"
+#include "api.h"
+#include "touch.h"
+#include "udp.h"
+#include "gyro.h"
 #include "uxn.h"
 
 long ks_api_touch(void __user *arg)
