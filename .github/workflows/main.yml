@@ -175,6 +175,8 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
+            lto_jobs: "2"
+            skip_vmlinux: "1"
             mode: modpost
           - name: android15-6.6
             kernel_version: "6.6.66"
@@ -189,6 +191,8 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
+            lto_jobs: "2"
+            skip_vmlinux: "1"
             mode: modpost
           - name: android16-6.12.23
             kernel_version: "6.12.23"
@@ -202,6 +206,8 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
+            lto_jobs: "2"
+            skip_vmlinux: "1"
             mode: modpost
           - name: android17-6.18.21
             kernel_version: "6.18.21"
@@ -216,6 +222,8 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
+            lto_jobs: "2"
+            skip_vmlinux: "1"
             mode: modpost
 
     steps:
