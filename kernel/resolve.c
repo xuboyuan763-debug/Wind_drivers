@@ -52,10 +52,14 @@ unsigned long wind_resolve_sym_each(const char *const *names, int n)
 int wind_module_base_by_name(const char *name, unsigned long *base,
 			     unsigned long *size)
 {
-	struct module *m;
-
 	if (!name)
 		return -EINVAL;
+
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
+	/* 6.6 起（含 Android 分支）struct module 用 mem[] 布局，没有 core_layout */
+	return -EOPNOTSUPP;
+#else
+	struct module *m;
 
 	m = find_module(name);
 	if (!m)
@@ -65,6 +69,7 @@ int wind_module_base_by_name(const char *name, unsigned long *base,
 	if (size)
 		*size = (unsigned long)m->core_layout.size;
 	return 0;
+#endif
 }
 
 struct mm_struct *wind_get_mm_by_tgid(pid_t tgid, struct task_struct **task_out)

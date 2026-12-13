@@ -9,6 +9,7 @@
 #include <linux/gfp.h>
 #include <linux/delay.h>
 #include <linux/slab.h>
+#include <linux/uaccess.h>
 #include <linux/version.h>
 #include <linux/pid.h>
 #include <linux/rcupdate.h>
@@ -93,7 +94,8 @@ static int chan_attach(struct task_struct *task)
 
 	g_mm = mm;
 	g_page = page;
-	g_proc = get_task_struct(task);
+	get_task_struct(task);
+	g_proc = task;
 	g_req = (struct wind_chan_req *)(uintptr_t)page_address(page);
 	/* 首次连接清一次控制区，避免残留请求 */
 	memset((void *)g_req, 0, sizeof(*g_req));

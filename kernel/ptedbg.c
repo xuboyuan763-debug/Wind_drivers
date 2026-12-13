@@ -5,10 +5,17 @@
 #include <linux/sched/mm.h>
 #include <linux/mm.h>
 #include <linux/mutex.h>
+#include <linux/uaccess.h>
 #include <asm/sysreg.h>
 #include <asm/esr.h>
 #include <asm/ptrace.h>
 #include <linux/version.h>
+
+/* 5.4 / 4.19 没有 ESR_ELx_FSC_LEVEL（它是 5.10+ 才有的别名），自己补 */
+#ifndef ESR_ELx_FSC_LEVEL
+#define ESR_ELx_FSC_LEVEL_FALLBACK 0x3
+#define ESR_ELx_FSC_LEVEL ESR_ELx_FSC_LEVEL_FALLBACK
+#endif
 
 #include "ptedbg.h"
 #include "memory.h"

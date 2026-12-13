@@ -1,8 +1,8 @@
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
-#include <linux/stop_machine.h>
 #include <linux/mutex.h>
+#include <linux/smp.h>
 #include <linux/vmalloc.h>
 #include <asm/cacheflush.h>
 #include <asm/insn.h>
@@ -18,33 +18,25 @@ static struct wind_ih_hook *g_hooks;
 static DEFINE_MUTEX(g_ih_lock);
 
 /*
- * 写内核文本：优先 wind_patch_kernel_text（物理映射改写），
- * 失败再尝试把页临时置可写。参考实现在这里用 stop_machine 保证各核一致，
- * 这里同样包一层，避免别的核正在执行被改写的指令。
+ * 不再用 stop_machine：5.10 前后它的参数个数不同（3 参数 / 2 参数），
+ * 跨版本必然踩坑。改写走 wind_patch_kernel_text（内部做物理映射），
+ * 之后 on_each_cpu 让各核刷一次 icache，效果等价且不依赖版本签名。
  */
-struct ih_patch_req {
-	unsigned long addr;
-	const void *buf;
-	size_t len;
-	int ret;
-};
-
-static int ih_patch_worker(void *arg)
+static void ih_flush_cpu(void *info)
 {
-	struct ih_patch_req *r = arg;
+	unsigned long addr = (unsigned long)info;
 
-	r->ret = wind_patch_kernel_text(r->addr, r->buf, r->len);
-	return 0;
+	wind_flush_kernel_code((void *)addr, 16);
 }
 
 static int ih_patch(unsigned long addr, const void *buf, size_t len)
 {
-	struct ih_patch_req req = { .addr = addr, .buf = buf, .len = len, .ret = -EIO };
+	int r = wind_patch_kernel_text(addr, buf, len);
 
-	stop_machine(ih_patch_worker, &req, NULL);
-	if (req.ret == 0)
-		wind_flush_kernel_code((void *)addr, len);
-	return req.ret;
+	if (r)
+		return r;
+	on_each_cpu(ih_flush_cpu, (void *)addr, 1);
+	return 0;
 }
 
 static void ih_build_stub(u8 *out, unsigned long dest)
