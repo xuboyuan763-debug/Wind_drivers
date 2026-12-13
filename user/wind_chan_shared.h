@@ -33,7 +33,7 @@ enum wind_req_op {
 	WREQ_TOUCH_DOWN,
 	WREQ_TOUCH_MOVE,
 	WREQ_TOUCH_UP,
-	WREQ_IOCTL_OP,
+	WREQ_IOCTL_OP,		/* arg0=旧 OP_* 操作码, arg1=参数 */
 	WREQ_EXIT,
 };
 

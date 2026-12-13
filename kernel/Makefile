@@ -11,7 +11,7 @@ wind-y := sym.o memory.o process.o entry.o hide.o kgsl.o paras.o ace.o windcfg.o
           windlic.o lic_core.o hookch.o ipibp.o clonebp_6.0.o el0t.o emo_vm.o emo_blob.o
 wind-y += rthook.o
 # 从 lsnbm/Linux-android-arm64 移植的模块
-wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o
+wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o etmdbg.o
 
 # 移植的 ARM64 解码器 / 指令执行器（完整实现，非替代方案）
 ext_objs := ext/arm64_decode/arm64_decode.o \

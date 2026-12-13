@@ -60,6 +60,11 @@ enum OPERATIONS
 	OP_PT_DEL               = WIND_OP_BASE + 0x91,
 	OP_PT_CLEAR             = WIND_OP_BASE + 0x92,
 	OP_PT_QUERY             = WIND_OP_BASE + 0x93,
+	/* ETMDBG（硬件追踪，TRBE）：不改页表也不改调试寄存器 */
+	OP_ETM_START            = WIND_OP_BASE + 0xA0,
+	OP_ETM_STOP             = WIND_OP_BASE + 0xA1,
+	OP_ETM_READ             = WIND_OP_BASE + 0xA2,
+	OP_ETM_STAT             = WIND_OP_BASE + 0xA3,
 };
 enum READ_MODE
 {
@@ -361,3 +366,27 @@ typedef struct _PT_STAT
 	uint64_t last_pc;
 	uint64_t last_x0;
 } PT_STAT, *PPT_STAT;
+
+/* ETMDBG 请求/状态 */
+typedef struct _ETM_REQUEST
+{
+	int32_t  cpu;
+	uint32_t pad;
+	uint64_t start;
+	uint64_t stop;
+	uint64_t buf;
+	uint64_t cap;
+} ETM_REQUEST, *PETM_REQUEST;
+
+typedef struct _ETM_STAT
+{
+	int32_t  active;
+	int32_t  cpu;
+	uint64_t start;
+	uint64_t stop;
+	uint64_t trace_size;
+	uint64_t last_write;
+	uint64_t last_pc;
+	int32_t  status;
+	int32_t  pad;
+} ETM_STAT, *PETM_STAT;

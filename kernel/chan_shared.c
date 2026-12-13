@@ -235,7 +235,9 @@ static int chan_disp_fn(void *unused)
 		if (!__atomic_load_n(&q->kernel, __ATOMIC_ACQUIRE)) {
 			if (++idle > 4000) {
 				idle = 0;
-				usleep_range(200, 400);
+				/* wfe 让核进入低功耗等待，用户态 sev 可立即唤醒 */
+				asm volatile("wfe" ::: "memory");
+				cond_resched();
 			} else {
 				cpu_relax();
 			}
@@ -245,6 +247,8 @@ static int chan_disp_fn(void *unused)
 		__atomic_store_n(&q->kernel, 0, __ATOMIC_RELAXED);
 		chan_handle(q);
 		__atomic_store_n(&q->user, 1, __ATOMIC_RELEASE);
+		/* 通知可能在 wfe 里等待的用户态（对应 sev 指令） */
+		asm volatile("sev" ::: "memory");
 	}
 	return 0;
 }

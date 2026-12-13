@@ -24,6 +24,7 @@
 #include "clonebp.h"
 #include "chan_shared.h"
 #include "ptedbg.h"
+#include "etmdbg.h"
 #include "ipibp.h"
 #include "paras.h"
 #include "pagehook.h"
@@ -577,6 +578,33 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 			return -EINVAL;
 		return wind_pt_query((struct wind_pt_stat *)st, 8);
 	}
+	case OP_ETM_START: {
+		ETM_REQUEST *q = (ETM_REQUEST *)arg;
+
+		if (!q)
+			return -EINVAL;
+		return wind_etm_start(q->cpu, q->start, q->stop);
+	}
+	case OP_ETM_STOP:
+		return wind_etm_stop();
+	case OP_ETM_READ: {
+		ETM_REQUEST *q = (ETM_REQUEST *)arg;
+		size_t n = 0;
+		int r;
+
+		if (!q || !q->buf)
+			return -EINVAL;
+		r = wind_etm_read((void __user *)q->buf, q->cap, &n);
+		return r ? r : (int)n;
+	}
+	case OP_ETM_STAT: {
+		ETM_STAT *st = (ETM_STAT *)arg;
+
+		if (!st)
+			return -EINVAL;
+		wind_etm_stat((struct wind_etm_stat *)st);
+		return 0;
+	}
 	case OP_IPIBP:
 		return ipibp_control((void __user *)arg);
 	case OP_UXN:
@@ -666,8 +694,10 @@ static int __init driver_entry(void)
 		sharemem_module_init();
 		ipibp_init();
 	}
-	if (init_level >= 2)
+	if (init_level >= 2) {
 		wind_pt_init();
+		wind_etm_init();
+	}
 	if (init_level >= 3) {
 		if (clonebp_module_init() != 0)
 			pr_err("[wind] clonebp init failed\n");
@@ -726,6 +756,7 @@ static void __exit driver_unload(void)
 	ipibp_exit();
 	wind_chan_shared_stop();
 	wind_pt_exit();
+	wind_etm_exit();
 	printk("[+] wind: -nl\n");
 	wind_map_cache_purge();
 	printk("[+] wind: -maps\n");
