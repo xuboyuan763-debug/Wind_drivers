@@ -11,7 +11,7 @@ wind-y := sym.o memory.o process.o entry.o hide.o kgsl.o paras.o ace.o windcfg.o
           windlic.o lic_core.o hookch.o ipibp.o clonebp_6.0.o el0t.o emo_vm.o emo_blob.o
 wind-y += rthook.o
 # 从 lsnbm/Linux-android-arm64 移植的模块
-wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o
+wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o ghost.o vinput.o
 
 # ETMDBG 依赖 TRBE/TSB 与 SMCCC 定义（5.15+ 才齐全），低版本用空实现
 ifeq ($(shell test $(VERSION) -gt 5 -o \( $(VERSION) -eq 5 -a $(PATCHLEVEL) -ge 15 \) && echo yes),yes)

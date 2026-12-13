@@ -24,6 +24,8 @@
 #include "chan_shared.h"
 #include "ptedbg.h"
 #include "etmdbg.h"
+#include "ghost.h"
+#include "vinput.h"
 #include "ipibp.h"
 #include "paras.h"
 #include "clonebp.h"
@@ -483,6 +485,78 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		wind_etm_stat((struct wind_etm_stat *)st);
 		return 0;
 	}
+	case OP_GHOST_RESERVE: {
+		GHOST_REQUEST *q = (GHOST_REQUEST *)arg;
+		u64 base = 0;
+		int r;
+
+		if (!q)
+			return -EINVAL;
+		r = wind_ghost_reserve(q->tgid, q->size, q->near, &base);
+		if (r)
+			return r;
+		return (int)base;
+	}
+	case OP_GHOST_WRITE: {
+		GHOST_REQUEST *q = (GHOST_REQUEST *)arg;
+		u8 *kbuf;
+		int r;
+
+		if (!q || !q->buf || !q->size)
+			return -EINVAL;
+		kbuf = kmalloc(q->size, GFP_KERNEL);
+		if (!kbuf)
+			return -ENOMEM;
+		if (copy_from_user(kbuf, (void __user *)q->buf, q->size)) {
+			kfree(kbuf);
+			return -EFAULT;
+		}
+		r = wind_ghost_write(q->base, kbuf, q->size);
+		kfree(kbuf);
+		return r;
+	}
+	case OP_GHOST_INFO: {
+		GHOST_REQUEST *q = (GHOST_REQUEST *)arg;
+		GHOST_INFO *out;
+
+		if (!q || !q->buf)
+			return -EINVAL;
+		{
+			struct wind_ghost_info gi;
+
+			if (wind_ghost_info(q->tgid, &gi) != 0)
+				return -ENOENT;
+			out = (GHOST_INFO *)(uintptr_t)q->buf;
+			out->active = gi.active;
+			out->tgid = gi.tgid;
+			out->base = gi.base;
+			out->size = gi.size;
+			out->written = gi.written;
+			out->status = gi.status;
+		}
+		return 0;
+	}
+	case OP_GHOST_DESTROY: {
+		GHOST_REQUEST *q = (GHOST_REQUEST *)arg;
+
+		if (!q)
+			return -EINVAL;
+		return wind_ghost_destroy(q->tgid);
+	}
+	case OP_VINPUT_INIT: {
+		VINPUT_REQUEST *q = (VINPUT_REQUEST *)arg;
+
+		return wind_vinput_init(q ? q->slots : 0);
+	}
+	case OP_VINPUT_EVENT: {
+		VINPUT_REQUEST *q = (VINPUT_REQUEST *)arg;
+
+		if (!q)
+			return -EINVAL;
+		return wind_vinput_event(q->slot, q->x, q->y, q->touching != 0);
+	}
+	case OP_VINPUT_ACTIVE:
+		return wind_vinput_active();
 	case OP_IPIBP:
 		return ipibp_control((void __user *)arg);
 	case OP_UXN:

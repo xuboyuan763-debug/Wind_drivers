@@ -64,6 +64,15 @@ enum OPERATIONS
 	OP_ETM_STOP             = WIND_OP_BASE + 0xA1,
 	OP_ETM_READ             = WIND_OP_BASE + 0xA2,
 	OP_ETM_STAT             = WIND_OP_BASE + 0xA3,
+	/* 影子页迁移 */
+	OP_GHOST_RESERVE        = WIND_OP_BASE + 0xB0,
+	OP_GHOST_WRITE          = WIND_OP_BASE + 0xB1,
+	OP_GHOST_INFO           = WIND_OP_BASE + 0xB2,
+	OP_GHOST_DESTROY        = WIND_OP_BASE + 0xB3,
+	/* 虚拟触控输入 */
+	OP_VINPUT_INIT          = WIND_OP_BASE + 0xB8,
+	OP_VINPUT_EVENT         = WIND_OP_BASE + 0xB9,
+	OP_VINPUT_ACTIVE        = WIND_OP_BASE + 0xBA,
 };
 enum READ_MODE
 {
@@ -363,5 +372,39 @@ typedef struct _ETM_STAT
 	int32_t  status;
 	int32_t  pad;
 } ETM_STAT, *PETM_STAT;
+
+
+/* 影子页迁移请求/状态 */
+typedef struct _GHOST_REQUEST
+{
+	int32_t  tgid;
+	uint32_t pad;
+	uint64_t size;
+	uint64_t near;
+	uint64_t base;
+	uint64_t buf;
+} GHOST_REQUEST, *PGHOST_REQUEST;
+
+typedef struct _GHOST_INFO
+{
+	int32_t  active;
+	int32_t  tgid;
+	uint64_t base;
+	uint64_t size;
+	uint64_t written;
+	int32_t  status;
+	int32_t  pad;
+} GHOST_INFO, *PGHOST_INFO;
+
+/* 虚拟触控请求 */
+typedef struct _VINPUT_REQUEST
+{
+	int32_t  slots;
+	int32_t  slot;
+	int32_t  x;
+	int32_t  y;
+	int32_t  touching;
+	int32_t  pad;
+} VINPUT_REQUEST, *PVINPUT_REQUEST;
 
 #endif

@@ -187,6 +187,16 @@ enum OPERATIONS
 	OP_ETM_READ             = WIND_OP_BASE + 0xA2,
 	OP_ETM_STAT             = WIND_OP_BASE + 0xA3,
 
+	/* 影子页迁移 */
+	OP_GHOST_RESERVE        = WIND_OP_BASE + 0xB0,
+	OP_GHOST_WRITE          = WIND_OP_BASE + 0xB1,
+	OP_GHOST_INFO           = WIND_OP_BASE + 0xB2,
+	OP_GHOST_DESTROY        = WIND_OP_BASE + 0xB3,
+	/* 虚拟触控 */
+	OP_VINPUT_INIT          = WIND_OP_BASE + 0xB8,
+	OP_VINPUT_EVENT         = WIND_OP_BASE + 0xB9,
+	OP_VINPUT_ACTIVE        = WIND_OP_BASE + 0xBA,
+
 	OP_ACE_SET              = WIND_OP_BASE + 0x50,
 	OP_ACE_QUERY            = WIND_OP_BASE + 0x51,
 	OP_PAGE_HOOK            = WIND_OP_BASE + 0x57,
@@ -1346,6 +1356,75 @@ public:
 	{
 		return (int)xfer_impl(OP_ETM_STAT, (uintptr_t)out);
 	}
+
+	/* ---- 影子页迁移 ---- */
+	struct ghost_request {
+		int32_t  tgid;
+		uint32_t pad;
+		uint64_t size;
+		uint64_t near;
+		uint64_t base;
+		uint64_t buf;
+	};
+	struct ghost_info {
+		int32_t  active;
+		int32_t  tgid;
+		uint64_t base;
+		uint64_t size;
+		uint64_t written;
+		int32_t  status;
+		int32_t  pad;
+	};
+
+	int ghost_reserve(int32_t tgid, uint64_t size, uint64_t near = 0)
+	{
+		struct ghost_request r;
+		memset(&r, 0, sizeof(r));
+		r.tgid = tgid; r.size = size; r.near = near;
+		return (int)xfer_impl(OP_GHOST_RESERVE, (uintptr_t)&r);
+	}
+	int ghost_write(uint64_t base, const void *data, uint64_t size)
+	{
+		struct ghost_request r;
+		memset(&r, 0, sizeof(r));
+		r.base = base; r.buf = (uint64_t)(uintptr_t)data; r.size = size;
+		return (int)xfer_impl(OP_GHOST_WRITE, (uintptr_t)&r);
+	}
+	int ghost_info(int32_t tgid, struct ghost_info *out)
+	{
+		struct ghost_request r;
+		memset(&r, 0, sizeof(r));
+		r.tgid = tgid; r.buf = (uint64_t)(uintptr_t)out;
+		return (int)xfer_impl(OP_GHOST_INFO, (uintptr_t)&r);
+	}
+	int ghost_destroy(int32_t tgid)
+	{
+		struct ghost_request r;
+		memset(&r, 0, sizeof(r));
+		r.tgid = tgid;
+		return (int)xfer_impl(OP_GHOST_DESTROY, (uintptr_t)&r);
+	}
+
+	/* ---- 虚拟触控 ---- */
+	struct vinput_request {
+		int32_t slots, slot, x, y, touching, pad;
+	};
+
+	int vinput_init(int slots = 10)
+	{
+		struct vinput_request r;
+		memset(&r, 0, sizeof(r));
+		r.slots = slots;
+		return (int)xfer_impl(OP_VINPUT_INIT, (uintptr_t)&r);
+	}
+	int vinput_event(int slot, int x, int y, int touching)
+	{
+		struct vinput_request r;
+		memset(&r, 0, sizeof(r));
+		r.slot = slot; r.x = x; r.y = y; r.touching = touching;
+		return (int)xfer_impl(OP_VINPUT_EVENT, (uintptr_t)&r);
+	}
+	int vinput_active(void) { return (int)xfer_impl(OP_VINPUT_ACTIVE, 0); }
 
 	int ipibp_set(uint32_t slot, uint64_t addr, uint32_t ctl = IPIBP_BCR_PMC)
 	{
