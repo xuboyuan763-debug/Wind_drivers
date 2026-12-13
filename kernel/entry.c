@@ -21,12 +21,11 @@
 #include "kgsl.h"
 #include "sym.h"
 #include "hookch.h"
-#include "clonebp.h"
 #include "chan_shared.h"
 #include "ptedbg.h"
-#include "etmdbg.h"
 #include "ipibp.h"
 #include "paras.h"
+#include "clonebp.h"
 #include "pagehook.h"
 #include "sharemem.h"
 #include "modhide.h"
@@ -65,9 +64,9 @@ static int wind_diag_get(char *buf, const struct kernel_param *kp)
 	(void)kp;
 	n = wind_diag_format(buf, PAGE_SIZE);
 	if (n < 0)
-		n += clonebp_last_error(buf + n, PAGE_SIZE - (size_t)n);
-	return n;
+		return n;
 	if ((size_t)n + 64u < PAGE_SIZE)
+		n += clonebp_last_error(buf + n, PAGE_SIZE - (size_t)n);
 	if ((size_t)n + 64u < PAGE_SIZE)
 		n += wind_xfer_last(buf + n, PAGE_SIZE - (size_t)n);
 	return n;
@@ -242,128 +241,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return kgsl_hide_pid((pid_t)arg);
 	case OP_KGSL_HOOK:
 		return kgsl_hook_install();
-	case OP_ACE_SET:
-		return ace_ctrl_set((const void __user *)arg);
-	case OP_ACE_QUERY:
-		return ace_ctrl_query((void __user *)arg);
-	case OP_PAGE_HOOK:
-	{
-		PAGE_HOOK_REQUEST req;
-		struct mm_struct *mm;
-		u8 *kbuf;
-		int ret;
-		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
-			return -EFAULT;
-		if (!g_sess || !g_sess->bound || !g_sess->task || !g_sess->task->mm)
-			return -ENOTCONN;
-		mm = g_sess->task->mm;
-		if (req.action == PAGE_HOOK_REMOVE)
-			return pagehook_remove(mm, req.address);
-		if (req.action != PAGE_HOOK_INSTALL)
-			return -EINVAL;
-		if (!req.patch_buffer || !req.patch_size ||
-		    req.patch_size > PAGE_HOOK_PATCH_MAX)
-			return -EINVAL;
-		kbuf = kmalloc(req.patch_size, GFP_KERNEL);
-		if (!kbuf)
-			return -ENOMEM;
-		if (copy_from_user(kbuf, (void __user *)req.patch_buffer,
-				   req.patch_size)) {
-			kfree(kbuf);
-			return -EFAULT;
-		}
-		ret = pagehook_install(mm, req.address, kbuf, req.patch_size);
-		kfree(kbuf);
-		return ret;
-	}
-	case OP_HOOK_VIEW:
-	{
-		HOOK_VIEW_REQUEST req;
-		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
-			return -EFAULT;
-		if (!g_sess || !g_sess->bound || !g_sess->task || !g_sess->task->mm)
-			return -ENOTCONN;
-		return pagehook_set_view(g_sess->task->mm, req.address, req.view);
-	}
-	case OP_PAGEHOOK_STAT:
-	{
-		PAGEHOOK_STAT st;
-		pagehook_get_stat(&st);
-		if (copy_to_user((void __user *)arg, &st, sizeof(st)))
-			return -EFAULT;
-		return 0;
-	}
-	case OP_MEM_ALLOC:
-	{
-		SHAREMEM_REQUEST req;
-		u64 tva = 0, cva = 0, sz = 0;
-		int ret;
-		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
-			return -EFAULT;
-		if (!g_sess || !g_sess->bound || !g_sess->task || !g_sess->task->mm)
-			return -ENOTCONN;
-		ret = sharemem_alloc(g_sess->task->mm, current->mm,
-				     req.size, req.protection, &tva, &cva, &sz);
-		if (ret)
-			return ret;
-		req.target_address = tva;
-		req.caller_address = cva;
-		req.allocated_size = sz;
-		if (copy_to_user((void __user *)arg, &req, sizeof(req)))
-			return -EFAULT;
-		return 0;
-	}
-	case OP_MEM_FREE:
-	{
-		SHAREMEM_REQUEST req;
-		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
-			return -EFAULT;
-		if (!g_sess || !g_sess->bound)
-			return -ENOTCONN;
-		return sharemem_free(g_sess->task ? g_sess->task->mm : NULL,
-				     req.target_address);
-	}
-	case OP_DIAG:
-	{
-		char *kbuf;
-		int n;
-		if (!arg)
-			return -EINVAL;
-		kbuf = kmalloc(WIND_DIAG_MAX, GFP_KERNEL);
-		if (!kbuf)
-			return -ENOMEM;
-		n = wind_diag_format(kbuf, WIND_DIAG_MAX);
-		if (n < 0) {
-			kfree(kbuf);
-			return n;
-		}
-		if (copy_to_user((void __user *)arg, kbuf,
-				 (size_t)n + 1 > WIND_DIAG_MAX
-					 ? WIND_DIAG_MAX : (size_t)n + 1)) {
-			kfree(kbuf);
-			return -EFAULT;
-		}
-		kfree(kbuf);
-		return n;
-	}
-	case OP_TOUCH:
-		return ks_api_touch((void __user *)arg);
-	case OP_TOUCH_STATUS:
-		return ks_api_touch_status((void __user *)arg);
-	case OP_KSGYRO_SETUP:
-		return ks_api_ksgyro_setup((void __user *)arg);
-	case OP_KSGYRO_MOTION:
-		return ks_api_ksgyro_motion((void __user *)arg);
-	case OP_KSGYRO_GET:
-		return ks_api_ksgyro_get((void __user *)arg);
-	case OP_KSGYRO_DISABLE:
-		return ks_api_ksgyro_disable();
-	case OP_UDP_INIT:
-		return ks_api_udp_init((void __user *)arg);
-	case OP_UDP_READ:
-		return ks_api_udp_read((void __user *)arg);
-	case OP_UDP_STOP:
-		return ks_api_udp_stop();
 	case OP_CLONEBP_SET:
 		return clonebp_set_pid((uint32_t)0, (const void __user *)arg);
 	case OP_CLONEBP_REMOVE:
@@ -628,6 +505,19 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return wind_modhide_restore();
 	case OP_MODULE_STATE:
 		return wind_modhide_state();
+	case OP_CLONEBP_TIMING:
+	{
+		CLONEBP_TIMING_CONFIG in, out;
+		if (copy_from_user(&in, (void __user *)arg, sizeof(in)))
+			return -EFAULT;
+		if (clonebp_set_timing(&in) != 0)
+			return -EINVAL;
+		if (clonebp_get_timing(&out) != 0)
+			return -EINVAL;
+		if (copy_to_user((void __user *)arg, &out, sizeof(out)))
+			return -EFAULT;
+		return 0;
+	}
 	default:
 		return -ENOTTY;
 	}
@@ -694,14 +584,12 @@ static int __init driver_entry(void)
 		sharemem_module_init();
 		ipibp_init();
 	}
-	if (init_level >= 2) {
+	if (init_level >= 2)
 		wind_pt_init();
-		wind_etm_init();
-	}
 	if (init_level >= 3) {
+		pagehook_module_init();
 		if (clonebp_module_init() != 0)
 			pr_err("[wind] clonebp init failed\n");
-		pagehook_module_init();
 	}
 	if (transport == 0) {
 		printk(KERN_INFO "wind: transport=0, 只做符号解析, 不建通道\n");
@@ -756,7 +644,6 @@ static void __exit driver_unload(void)
 	ipibp_exit();
 	wind_chan_shared_stop();
 	wind_pt_exit();
-	wind_etm_exit();
 	printk("[+] wind: -nl\n");
 	wind_map_cache_purge();
 	printk("[+] wind: -maps\n");

@@ -176,6 +176,17 @@ enum OPERATIONS
 	OP_CLONEBP_DEL          = WIND_OP_BASE + 0x48,
 	OP_CLONEBP_REARM        = WIND_OP_BASE + 0x49,
 
+	/* 双页表断点（DPTDBG）：影子页 UXN/RO + arm64 模拟器重放 */
+	OP_PT_ADD               = WIND_OP_BASE + 0x90,
+	OP_PT_DEL               = WIND_OP_BASE + 0x91,
+	OP_PT_CLEAR             = WIND_OP_BASE + 0x92,
+	OP_PT_QUERY             = WIND_OP_BASE + 0x93,
+	/* ETMDBG：TRBE 硬件追踪，不改页表/调试寄存器 */
+	OP_ETM_START            = WIND_OP_BASE + 0xA0,
+	OP_ETM_STOP             = WIND_OP_BASE + 0xA1,
+	OP_ETM_READ             = WIND_OP_BASE + 0xA2,
+	OP_ETM_STAT             = WIND_OP_BASE + 0xA3,
+
 	OP_ACE_SET              = WIND_OP_BASE + 0x50,
 	OP_ACE_QUERY            = WIND_OP_BASE + 0x51,
 	OP_PAGE_HOOK            = WIND_OP_BASE + 0x57,
@@ -1254,6 +1265,87 @@ public:
 	int touch_down(int x, int y, int slot = 0) { return touch(slot, x, y, 1); }
 	int touch_move(int x, int y, int slot = 0) { return touch(slot, x, y, 1); }
 	int touch_up(int x, int y, int slot = 0) { return touch(slot, x, y, 0); }
+
+	/* ---- 双页表断点 ---- */
+	struct pt_request {
+		int32_t  tgid;
+		uint32_t kind;	/* 1=读 2=写 4=执行 */
+		uint64_t va;
+		uint64_t len;
+	};
+	struct pt_stat {
+		int32_t  used;
+		int32_t  tgid;
+		uint64_t va;
+		uint64_t len;
+		uint32_t kind;
+		uint32_t pad;
+		uint64_t hits;
+		uint64_t last_pc;
+		uint64_t last_x0;
+	};
+
+	int pt_add(int32_t tgid, uint64_t va, uint64_t len, uint32_t kind)
+	{
+		struct pt_request r;
+		memset(&r, 0, sizeof(r));
+		r.tgid = tgid; r.va = va; r.len = len; r.kind = kind;
+		return (int)xfer_impl(OP_PT_ADD, (uintptr_t)&r);
+	}
+	int pt_del(int32_t tgid, uint64_t va)
+	{
+		struct pt_request r;
+		memset(&r, 0, sizeof(r));
+		r.tgid = tgid; r.va = va;
+		return (int)xfer_impl(OP_PT_DEL, (uintptr_t)&r);
+	}
+	int pt_clear(void) { return (int)xfer_impl(OP_PT_CLEAR, 0); }
+	int pt_query(struct pt_stat *out, int max = 8)
+	{
+		(void)max;
+		return (int)xfer_impl(OP_PT_QUERY, (uintptr_t)out);
+	}
+
+	/* ---- ETMDBG ---- */
+	struct etm_request {
+		int32_t  cpu;
+		uint32_t pad;
+		uint64_t start;
+		uint64_t stop;
+		uint64_t buf;
+		uint64_t cap;
+	};
+	struct etm_stat {
+		int32_t  active;
+		int32_t  cpu;
+		uint64_t start;
+		uint64_t stop;
+		uint64_t trace_size;
+		uint64_t last_write;
+		uint64_t last_pc;
+		int32_t  status;
+		int32_t  pad;
+	};
+
+	int etm_start(int cpu, uint64_t start, uint64_t stop)
+	{
+		struct etm_request r;
+		memset(&r, 0, sizeof(r));
+		r.cpu = cpu; r.start = start; r.stop = stop;
+		return (int)xfer_impl(OP_ETM_START, (uintptr_t)&r);
+	}
+	int etm_stop(void) { return (int)xfer_impl(OP_ETM_STOP, 0); }
+	int etm_read(void *buf, uint64_t cap)
+	{
+		struct etm_request r;
+		memset(&r, 0, sizeof(r));
+		r.buf = (uint64_t)(uintptr_t)buf; r.cap = cap;
+		return (int)xfer_impl(OP_ETM_READ, (uintptr_t)&r);
+	}
+	int etm_stat(struct etm_stat *out)
+	{
+		return (int)xfer_impl(OP_ETM_STAT, (uintptr_t)out);
+	}
 
 	int ipibp_set(uint32_t slot, uint64_t addr, uint32_t ctl = IPIBP_BCR_PMC)
 	{

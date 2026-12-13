@@ -466,6 +466,7 @@ jobs:
             mkdir -p drivers/block/zram
             printf 'config ZRAM\n\ttristate "Compressed RAM block device support"\n\tdepends on BLOCK\n\tdefault n\n' \
               > drivers/block/zram/Kconfig
+            : > drivers/block/zram/Makefile
           fi
 
           # 有些包多一层目录，下钻一次再找
@@ -581,6 +582,7 @@ jobs:
             --disable CONFIG_TRIM_UNUSED_KSYMS \
             --set-str CONFIG_UNUSED_KSYMS_WHITELIST "" \
             --enable CONFIG_SECTION_MISMATCH_WARN_ONLY \
+            --disable CONFIG_ZRAM \
             --disable CONFIG_MODULE_SIG_PROTECT \
             --set-str CONFIG_MODULE_SIG_PROTECT_LIST "" \
             || true
