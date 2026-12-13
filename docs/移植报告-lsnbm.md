@@ -7,7 +7,7 @@
 **参考实现**：不挂任何 hook，也不用 netlink / ioctl / prctl。
 
 ```
-用户进程(comm="LS") 在固定 VA 0x2025827000 放一页 request_obj
+用户进程(comm="WD") 在固定 VA 0x2025827000 放一页 request_obj
 内核 get_user_pages_remote() 长期持有该页
 两个伪装成 ext4-rsv-conver 的内核线程：
   连接线程：遍历 for_each_process 按 comm 找客户端，绑定 mm + 页

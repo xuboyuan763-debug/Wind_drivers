@@ -9,7 +9,7 @@
  *   wind_chan_call(WREQ_VMEM_READ, ...);
  *   wind_chan_close();
  *
- * 前提：进程名必须等于内核参数 chan_comm（默认 "LS"），
+ * 前提：进程名必须等于内核参数 chan_comm（默认 "WD"），
  *       请求页必须落在内核参数 chan_page_va（默认 0x2025827000）。
  */
 
@@ -23,7 +23,7 @@
 #include <sys/syscall.h>
 
 #define WIND_CHAN_DEFAULT_VA   0x2025827000ULL
-#define WIND_CHAN_DEFAULT_COMM "LS"
+#define WIND_CHAN_DEFAULT_COMM "WD"
 
 enum wind_req_op {
 	WREQ_NONE = 0,
@@ -64,8 +64,8 @@ static inline int wind_chan_open(const char *comm)
 
 	if (g_wreq)
 		return 0;
-	if (comm && comm[0])
-		prctl(PR_SET_NAME, comm, 0, 0, 0);
+	prctl(PR_SET_NAME, (comm && comm[0]) ? comm : WIND_CHAN_DEFAULT_COMM,
+	      0, 0, 0);
 
 	want = mmap((void *)(uintptr_t)WIND_CHAN_DEFAULT_VA, 4096,
 		    PROT_READ | PROT_WRITE,
