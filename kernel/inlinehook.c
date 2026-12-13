@@ -66,9 +66,13 @@ struct wind_ih_hook *wind_ih_install(unsigned long target, unsigned long replace
 	h->target = target;
 	h->replace = replace;
 
-	/* trampoline：4KB 可执行页，前 16 字节重放原指令，后面跳回 */
-	h->tramp = (unsigned long)__vmalloc(PAGE_SIZE, GFP_KERNEL,
-					    PAGE_KERNEL_EXEC);
+	/*
+	 * trampoline：可执行内存，前 16 字节重放原指令，后面跳回。
+	 * 用 module_alloc 而不是 __vmalloc：后者在 6.x 去掉了 prot 参数
+	 * （3 参 → 2 参），跨版本签名不一致；module_alloc 各版本都可用，
+	 * 且返回的就是可执行映射。
+	 */
+	h->tramp = (unsigned long)module_alloc(PAGE_SIZE);
 	if (!h->tramp) {
 		kfree(h);
 		return NULL;
@@ -87,7 +91,7 @@ struct wind_ih_hook *wind_ih_install(unsigned long target, unsigned long replace
 	r = ih_patch(target, stub, IH_STUB_LEN);
 	if (r) {
 		mutex_unlock(&g_ih_lock);
-		vfree((void *)h->tramp);
+		module_memfree((void *)h->tramp);
 		kfree(h);
 		return NULL;
 	}
@@ -130,7 +134,7 @@ void wind_ih_remove(struct wind_ih_hook *hook)
 	mutex_unlock(&g_ih_lock);
 
 	if (hook->tramp)
-		vfree((void *)hook->tramp);
+		module_memfree((void *)hook->tramp);
 	kfree(hook);
 }
 
@@ -147,7 +151,7 @@ void wind_ih_remove_all(void)
 		n = h->next;
 		ih_patch(h->target, h->saved, IH_SAVE_INSNS * 4);
 		if (h->tramp)
-			vfree((void *)h->tramp);
+			module_memfree((void *)h->tramp);
 		kfree(h);
 		h = n;
 	}
