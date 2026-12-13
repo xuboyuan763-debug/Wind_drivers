@@ -5,6 +5,7 @@
 #include <linux/sched/mm.h>
 #include <linux/mm.h>
 #include <linux/mutex.h>
+#include <linux/slab.h>
 #include <linux/uaccess.h>
 #include <asm/sysreg.h>
 #include <asm/esr.h>
@@ -20,6 +21,7 @@
 #include "ptedbg.h"
 #include "memory.h"
 #include "resolve.h"
+#include "ext/compat_arm64.h"
 #include "ext/arm64_reg.h"
 #include "ext/arm64_emulate/emulate_inst.h"
 
@@ -193,7 +195,10 @@ int wind_pt_del(pid_t tgid, u64 va)
 
 	mutex_lock(&g_pt_lock);
 	s = pt_find_mm(NULL, 0);
-	for (int i = 0; i < WIND_PT_MAX; i++) {
+	{
+	int i;
+
+	for (i = 0; i < WIND_PT_MAX; i++) {
 		struct wind_pt_slot *c = &g_pt[i];
 
 		if (c->st.used && c->st.tgid == tgid &&
@@ -201,6 +206,7 @@ int wind_pt_del(pid_t tgid, u64 va)
 			s = c;
 			break;
 		}
+	}
 	}
 	if (s && s->st.used) {
 		if (s->pin.valid)
