@@ -319,8 +319,6 @@ typedef struct _PARAS_STATE
 	uint64_t bad;
 	char     host_name[24];
 } PARAS_STATE, *PPARAS_STATE;
-#endif
-
 
 typedef struct _PT_REQUEST
 {
@@ -365,3 +363,5 @@ typedef struct _ETM_STAT
 	int32_t  status;
 	int32_t  pad;
 } ETM_STAT, *PETM_STAT;
+
+#endif

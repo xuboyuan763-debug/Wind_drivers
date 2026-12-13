@@ -23,6 +23,7 @@
 #include "hookch.h"
 #include "chan_shared.h"
 #include "ptedbg.h"
+#include "etmdbg.h"
 #include "ipibp.h"
 #include "paras.h"
 #include "clonebp.h"
