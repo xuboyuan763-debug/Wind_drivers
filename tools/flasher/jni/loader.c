@@ -498,6 +498,57 @@ int wind_payload_extract(const char *dest)
 			printf("\033[33m[+]\033[0m e_machine=0x%x, 期望 0xb7 (AArch64)\n", mach);
 	}
 
+	/* gzip 压缩过的载荷：先落盘成 .gz，用 toybox gzip 解开，再读回内存改 vermagic */
+	if (hit->osize && hit->size != hit->osize) {
+		char gz[512];
+		char cmd[600];
+		FILE *fp;
+		long sz;
+
+		snprintf(gz, sizeof(gz), "%s.gz", dest);
+		fp = fopen(gz, "wb");
+		if (!fp) {
+			printf("[+] 写 %s 失败: %s\n", gz, strerror(errno));
+			memset(plain, 0, plainlen);
+			free(plain);
+			return WPE_IO;
+		}
+		fwrite(plain, 1, plainlen, fp);
+		fclose(fp);
+		memset(plain, 0, plainlen);
+		free(plain);
+
+		snprintf(cmd, sizeof(cmd), "gzip -df '%s' 2>/dev/null", gz);
+		if (system(cmd) != 0) {
+			printf("[+] 解压失败 (需要 toybox gzip)\n");
+			return WPE_IO;
+		}
+
+		fp = fopen(dest, "rb");
+		if (!fp)
+			return WPE_IO;
+		fseek(fp, 0, SEEK_END);
+		sz = ftell(fp);
+		fseek(fp, 0, SEEK_SET);
+		if (sz <= 0 || (unsigned int)sz != hit->osize) {
+			fclose(fp);
+			printf("[+] 解压后大小不符: %ld / %u\n", sz, hit->osize);
+			return WPE_IO;
+		}
+		plain = malloc((size_t)sz);
+		if (!plain) {
+			fclose(fp);
+			return WPE_IO;
+		}
+		if (fread(plain, 1, (size_t)sz, fp) != (size_t)sz) {
+			fclose(fp);
+			free(plain);
+			return WPE_IO;
+		}
+		fclose(fp);
+		plainlen = (size_t)sz;
+	}
+
 	plain = fix_vermagic(plain, &plainlen, release);
 	if (!plain)
 		return WPE_IO;

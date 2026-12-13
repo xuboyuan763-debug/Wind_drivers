@@ -10,6 +10,7 @@
 """
 import argparse
 import base64
+import gzip
 import os
 import re
 import struct
@@ -117,9 +118,10 @@ def emit(entries, out_path):
     rows = []
     for i, e in enumerate(entries):
         nonce = ','.join('0x%02x' % b for b in e['nonce'])
-        rows.append('\t{ "%s", "%s", "%s", %du, { %s }, b64_%d },'
+        rows.append('\t{ "%s", "%s", "%s", %du, %du, { %s }, b64_%d },'
                     % (e.get('family', ''), e['kver'],
-                       e['vermagic'].replace('"', ''), e['size'], nonce, i))
+                       e['vermagic'].replace('"', ''), e['size'], e['osize'],
+                       nonce, i))
 
     src = '\n'.join(hdr) + '\n' + ''.join(body)
     src += '__attribute__((used, section(".wind_payload"), aligned(8)))\n'
@@ -147,12 +149,16 @@ def main():
             print('[!] 跳过 %s: 读不到 vermagic' % path, file=sys.stderr)
             continue
         plain = open(path, 'rb').read()
+        # 先 gzip 再加密：ko 里大量符号表/模板可压到 1/3 左右，
+        # 设备侧解压后再 insmod，加载行为与未压缩完全一致
+        packed = gzip.compress(plain, 9)
         nonce = os.urandom(12)
-        cipher = chacha20_xor(plain, KEY, nonce)
+        cipher = chacha20_xor(packed, KEY, nonce)
         fam = 'vivo' if os.path.basename(path).startswith('vivo-') else ''
-        entries.append(dict(family=fam, kver=kver, vermagic=vm, size=len(plain),
+        entries.append(dict(family=fam, kver=kver, vermagic=vm,
+                            size=len(packed), osize=len(plain),
                             nonce=nonce, cipher=cipher))
-        print('[OK] %-28s kver=%-12s %d 字节' % (os.path.basename(path), kver, len(plain)))
+        print('[OK] %-28s kver=%-12s %d -> %d 字节(gzip)' % (os.path.basename(path), kver, len(plain), len(packed)))
 
     if not entries:
         print('[x] 没有任何 ko 可用', file=sys.stderr)

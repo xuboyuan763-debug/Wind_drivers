@@ -99,6 +99,7 @@ struct cfg {
 	int  force_load;
 	int  gyro;
 	int  paras;
+	int  transport;	/* 1=hook 通道(ioctl) 2=共享页(WD) */
 };
 
 static int brand_is_oppo(void)
@@ -124,6 +125,7 @@ static int brand_is_oppo(void)
 static void cfg_defaults(struct cfg *c)
 {
 	memset(c, 0, sizeof(*c));
+	c->transport    = 1;
 	c->hide_driver   = 1;
 	c->hide_pid      = 1;
 	c->hide_gpu      = 1;
@@ -175,6 +177,11 @@ static int ask_yn(const char *title, int def)
 }
 
 static const char *kParasArg[]  = { "off", "uring" };
+/* 通道选择：1=hook(ioctl) 2=共享页(WD)；共享页不挂 hook，最稳 */
+static const char *kTransportName[] = {
+	"ioctl-hook(内联/kprobe)",
+	"共享页(WD, 不挂 hook)",
+};
 static const char *kParasName[] = {
 	"PrctlHook",
 	"io_uring寄生",
@@ -422,6 +429,29 @@ int main(int argc, char **argv)
 			k_dim("将刷入通用驱动");
 	}
 
+	{
+		int cur = (c.transport == 2) ? 1 : 0;
+		int i, v;
+
+		section(">>>通讯方式<<<");
+		for (i = 0; i < 2; i++)
+			printf("%s(%d)%s", kTransportName[i], i, i ? "" : " ");
+		printf("\n");
+		printf(TAG " " K_YEL "选择通讯方式" K_RST " " K_DIM "[0-1] 默认:%d：" K_RST, cur);
+		fflush(stdout);
+		if (read_line(line, sizeof(line)) == 0 && line[0]) {
+			v = atoi(line);
+			if (v >= 0 && v <= 1)
+				c.transport = v + 1;
+			else
+				c.transport = cur + 1;
+		} else {
+			c.transport = cur + 1;
+		}
+		if (c.transport == 2)
+			k_dim("共享页通道：进程名需为 WD，请求页 0x2025827000");
+	}
+
 	choose_comm(&c);
     c.force_load    = ask01("强制加载", 1);
 	section(">>>反检测配置<<<");
@@ -476,8 +506,8 @@ do_load:
 
 	{
 		char a_hd[32], a_hp[32], a_hg[32], a_ob[32], a_fl[32], a_gy[32];
-		char a_ps[32], a_kp[320];
-		char *ins[11];
+		char a_ps[32], a_kp[320], a_tr[32];
+		char *ins[12];
 		int rc;
 
 		snprintf(a_hd, sizeof(a_hd), "hide_driver=%d",   c.hide_driver);
@@ -488,6 +518,7 @@ do_load:
 		snprintf(a_gy, sizeof(a_gy), "gyro=%d",          c.gyro);
 		snprintf(a_ps, sizeof(a_ps), "paras=%s",
 			 kParasArg[(c.paras >= 0 && c.paras < PARAS_CNT) ? c.paras : 0]);
+		snprintf(a_tr, sizeof(a_tr), "transport=%d",     c.transport ? c.transport : 1);
 		snprintf(a_kp, sizeof(a_kp), "ko_path=%s",       ko);
 
 		ins[0]  = "insmod";
@@ -499,8 +530,9 @@ do_load:
 		ins[6]  = a_fl;
 		ins[7]  = a_gy;
 		ins[8]  = a_ps;
-		ins[9]  = a_kp;
-		ins[10] = NULL;
+		ins[9]  = a_tr;
+		ins[10] = a_kp;
+		ins[11] = NULL;
 
 		rc = run(ins);
 		if (rc != 0) {

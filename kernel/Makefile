@@ -12,3 +12,27 @@ wind-y := sym.o memory.o process.o entry.o hide.o kgsl.o paras.o clonebp_6.0.o e
 wind-y += rthook.o
 # 从 lsnbm/Linux-android-arm64 移植的模块
 wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o
+
+# 移植的 ARM64 解码器 / 指令执行器（完整实现，非替代方案）
+ext_objs := ext/arm64_decode/arm64_decode.o \
+            ext/arm64_decode/arm64_decode_branch.o \
+            ext/arm64_decode/arm64_decode_immediate.o \
+            ext/arm64_decode/arm64_decode_ldst.o \
+            ext/arm64_decode/arm64_decode_register.o \
+            ext/arm64_decode/arm64_decode_simd.o \
+            ext/arm64_emulate/emulate_inst.o \
+            ext/arm64_emulate/arm64_emulate_branch.o \
+            ext/arm64_emulate/arm64_emulate_immediate.o \
+            ext/arm64_emulate/arm64_emulate_ldst.o \
+            ext/arm64_emulate/arm64_emulate_register.o \
+            ext/arm64_emulate/arm64_emulate_simd.o \
+            ext/arm64_encode/arm64_encode.o
+wind-y += $(ext_objs)
+
+# 体积：分节 + 链接期回收未用代码，并去掉调试信息
+ccflags-y += -ffunction-sections -fdata-sections -fno-common
+ccflags-y += -UDEBUG
+
+
+# 链接期回收未被引用的函数/数据段（配合上面的 -ffunction-sections）
+ldflags-y += --gc-sections

@@ -7,7 +7,8 @@ struct wind_payload {
 	const char   *family;	/* "" 通用 / "vivo" vivo-iQOO 专用 */
 	const char   *kver;
 	const char   *vermagic;
-	unsigned int  size;
+	unsigned int  size;	/* 压缩后(加密前)长度 */
+	unsigned int  osize;	/* 原始 ko 长度 */
 	uint8_t       nonce[12];
 	const char   *b64;
 };
