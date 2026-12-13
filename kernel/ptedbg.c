@@ -12,16 +12,13 @@
 #include <asm/ptrace.h>
 #include <linux/version.h>
 
-/* 5.4 / 4.19 没有 ESR_ELx_FSC_LEVEL（它是 5.10+ 才有的别名），自己补 */
 #ifndef ESR_ELx_FSC_LEVEL
-#define ESR_ELx_FSC_LEVEL_FALLBACK 0x3
-#define ESR_ELx_FSC_LEVEL ESR_ELx_FSC_LEVEL_FALLBACK
+#define ESR_ELx_FSC_LEVEL 0x3
 #endif
 
 #include "ptedbg.h"
 #include "memory.h"
 #include "resolve.h"
-#include "ext/compat_arm64.h"
 #include "ext/arm64_reg.h"
 #include "ext/arm64_emulate/emulate_inst.h"
 

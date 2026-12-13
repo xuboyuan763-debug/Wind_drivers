@@ -1,5 +1,6 @@
 # 精简体积: 尺寸优化, 去除 unwinder 表
 ccflags-y += -DWIND_BUILD_STAMP='"$(shell date -u +%Y%m%d-%H%M)-$(shell git -C $(src)/.. rev-parse --short HEAD 2>/dev/null || echo nogit)"'
+KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
 ccflags-y += -Os -fno-unwind-tables -fno-asynchronous-unwind-tables
 # 4.x 内核默认 -std=gnu89，移植来的解码器/执行器用了 C99 的循环内声明，
 # 只对 <5 的树放宽到 gnu99，不影响 5.x/6.x
@@ -8,6 +9,7 @@ ccflags-y += -std=gnu99
 endif
 # 生产构建: 全部日志编译为空 (pr_* / printk / dev_*)
 ccflags-y += -include $(src)/windlog.h
+ccflags-y += -include $(src)/ext/compat_arm64.h
 
 # 单模块 wind.ko, 合并全部 .o (外部编译 make M=... modules 产出 wind.ko)
 obj-m += wind.o
