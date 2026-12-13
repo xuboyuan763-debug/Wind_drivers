@@ -432,34 +432,57 @@ jobs:
           PSID="${{ matrix.vivo_psid }}"
           echo "== 取 psid=$PSID 的临时直链"
           URL=$(python3 tools/vivo_url.py "$PSID")
-          curl -fL --retry 3 --retry-delay 5 --max-time 1800 -o /tmp/vivo.tar.gz "$URL"
+          curl -fL --retry 3 --retry-delay 5 --max-time 2400 -o /tmp/vivo.tar.gz "$URL"
           ls -lh /tmp/vivo.tar.gz
+
+          # 先把清单落盘：直接管道给 head 会 SIGPIPE，tar 会中途退出
+          tar -tzf /tmp/vivo.tar.gz > /tmp/vivo.list
+          echo "条目数: $(wc -l < /tmp/vivo.list)"
+          TOP=$(head -1 /tmp/vivo.list | cut -d/ -f1)
+          echo "顶层目录: [$TOP]"
+
           mkdir -p kernel-src
-          TOP=$(tar -tzf /tmp/vivo.tar.gz | head -1 | cut -d/ -f1)
-          if tar -tzf /tmp/vivo.tar.gz | head -2 | grep -qv "^$TOP/"; then
+          if grep -qv "^$TOP/" /tmp/vivo.list; then
+            echo "== 无统一顶层目录，直接解包"
             tar -xzf /tmp/vivo.tar.gz -C kernel-src
           else
+            echo "== 剥掉顶层目录 $TOP"
             tar -xzf /tmp/vivo.tar.gz -C kernel-src --strip-components=1
           fi
-          rm -f /tmp/vivo.tar.gz
+          [ -f kernel-src/Makefile ] || {
+            echo "== Makefile 不在根，重试剥一层"
+            tar -xzf /tmp/vivo.tar.gz -C kernel-src --strip-components=1
+          }
+          rm -f /tmp/vivo.tar.gz /tmp/vivo.list
+          [ -f kernel-src/Makefile ] || { echo "!! 解包后没有 Makefile"; exit 1; }
+
           cd kernel-src
           echo "== 内核版本"
           awk -F'= *' '/^VERSION /{a=$2} /^PATCHLEVEL /{b=$2} /^SUBLEVEL /{c=$2} END{print a"."b"."c}' Makefile
+
+          # 厂商包有时裁掉部分目录，Kconfig 还留着 source 就会炸；补最小桩或注释掉
+          if [ -f drivers/block/Kconfig ] && ! [ -e drivers/block/zram/Kconfig ]; then
+            echo "== 补 drivers/block/zram/Kconfig 桩"
+            mkdir -p drivers/block/zram
+            printf 'config ZRAM\n\ttristate "Compressed RAM block device support"\n\tdepends on BLOCK\n\tdefault n\n' \
+              > drivers/block/zram/Kconfig
+          fi
+
           echo "== 探测 defconfig"
           PICK=""
           for c in gki_defconfig; do
             [ -f "arch/arm64/configs/$c" ] && PICK="$c" && break
           done
           if [ -z "$PICK" ]; then
-            PICK=$(ls arch/arm64/configs/vendor/*_defconfig 2>/dev/null | head -1)
-            [ -n "$PICK" ] && PICK=${PICK#arch/arm64/configs/}
+            P=$(find arch/arm64/configs -name '*_defconfig' -path '*vendor*' 2>/dev/null | head -1)
+            [ -n "$P" ] && PICK=${P#arch/arm64/configs/}
           fi
           if [ -z "$PICK" ]; then
-            PICK=$(ls arch/arm64/configs/*_defconfig 2>/dev/null | head -1)
-            [ -n "$PICK" ] && PICK=${PICK#arch/arm64/configs/}
+            P=$(find arch/arm64/configs -name '*_defconfig' 2>/dev/null | head -1)
+            [ -n "$P" ] && PICK=${P#arch/arm64/configs/}
           fi
-          echo "defconfig = $PICK"
-          [ -n "$PICK" ] || { echo "!! 找不到 defconfig"; exit 1; }
+          echo "defconfig = [$PICK]"
+          [ -n "$PICK" ] || { echo "!! 找不到 defconfig"; ls arch/arm64/configs | head -20; exit 1; }
           echo "VIVO_CFG=$PICK" >> "$GITHUB_ENV"
 
       - name: Use vendored kernel source if present
