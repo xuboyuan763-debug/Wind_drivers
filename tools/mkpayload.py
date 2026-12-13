@@ -117,8 +117,9 @@ def emit(entries, out_path):
     rows = []
     for i, e in enumerate(entries):
         nonce = ','.join('0x%02x' % b for b in e['nonce'])
-        rows.append('\t{ "%s", "%s", %du, { %s }, b64_%d },'
-                    % (e['kver'], e['vermagic'].replace('"', ''), e['size'], nonce, i))
+        rows.append('\t{ "%s", "%s", "%s", %du, { %s }, b64_%d },'
+                    % (e.get('family', ''), e['kver'],
+                       e['vermagic'].replace('"', ''), e['size'], nonce, i))
 
     src = '\n'.join(hdr) + '\n' + ''.join(body)
     src += '__attribute__((used, section(".wind_payload"), aligned(8)))\n'
@@ -148,7 +149,8 @@ def main():
         plain = open(path, 'rb').read()
         nonce = os.urandom(12)
         cipher = chacha20_xor(plain, KEY, nonce)
-        entries.append(dict(kver=kver, vermagic=vm, size=len(plain),
+        fam = 'vivo' if os.path.basename(path).startswith('vivo-') else ''
+        entries.append(dict(family=fam, kver=kver, vermagic=vm, size=len(plain),
                             nonce=nonce, cipher=cipher))
         print('[OK] %-28s kver=%-12s %d 字节' % (os.path.basename(path), kver, len(plain)))
 
@@ -156,10 +158,10 @@ def main():
         print('[x] 没有任何 ko 可用', file=sys.stderr)
         return 1
 
-    # 同 kver 只留一条
+    # 同 (family, kver) 只留一条
     seen = {}
     for e in entries:
-        seen[e['kver']] = e
+        seen[(e.get('family', ''), e['kver'])] = e
     entries = list(seen.values())
 
     n = emit(entries, args.out)

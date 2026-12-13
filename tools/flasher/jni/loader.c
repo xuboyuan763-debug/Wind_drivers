@@ -198,7 +198,7 @@ static int ver3(const char *in, long *maj, long *min, long *pat)
 	return 0;
 }
 
-static const struct wind_payload *pick_payload(const char *release)
+static const struct wind_payload *pick_payload(const char *release, const char *family)
 {
 	char want[8];
 	const struct wind_payload *exact = NULL;
@@ -219,6 +219,9 @@ static const struct wind_payload *pick_payload(const char *release)
 		const struct wind_payload *p = &wind_payloads[i];
 
 		if (!p->kver)
+			continue;
+		/* family 必须一致：vivo 专用包只在 vivo/iQOO 机型上用 */
+		if (strcmp(p->family ? p->family : "", family ? family : ""))
 			continue;
 		if (!strcmp(p->kver, release)) {
 			exact = p;
@@ -427,6 +430,13 @@ static unsigned char *fix_vermagic(unsigned char *buf, size_t *lenp, const char 
 	return nb;
 }
 
+const char *wind_payload_family = "";
+
+void wind_payload_set_family(const char *fam)
+{
+	wind_payload_family = fam ? fam : "";
+}
+
 int wind_payload_extract(const char *dest)
 {
 	char release[128];
@@ -443,7 +453,7 @@ int wind_payload_extract(const char *dest)
 	if (current_release(release, sizeof(release)) != 0)
 		return WPE_NO_MATCH;
 
-	hit = pick_payload(release);
+	hit = pick_payload(release, wind_payload_family);
 	if (!hit) {
 		char want[32];
 

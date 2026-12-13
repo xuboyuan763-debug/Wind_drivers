@@ -85,6 +85,93 @@ jobs:
             cfi_two_phase: "1"
             strict_version: "0"
             mode: full
+          - name: vivo-5.10.246
+            kernel_version: "5.10.246"
+            vivo_psid: "162"
+            # iQOO 10/Neo8/X Fold+ (SM8475)
+            urls: >-
+              https://android.googlesource.com/kernel/common
+            ref: ""
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            host_common: "0"
+            no_lto: "1"
+            cfi_two_phase: "1"
+            allow_fail: "1"
+            strict_version: "0"
+            mode: full
+          - name: vivo-5.15.178
+            kernel_version: "5.15.178"
+            vivo_psid: "144"
+            # iQOO 11/Neo9 (SM8550)
+            urls: >-
+              https://android.googlesource.com/kernel/common
+            ref: ""
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            host_common: "0"
+            no_lto: "1"
+            cfi_two_phase: "1"
+            allow_fail: "1"
+            strict_version: "0"
+            mode: full
+          - name: vivo-6.1.145
+            kernel_version: "6.1.145"
+            vivo_psid: "139"
+            # MT6878 系
+            urls: >-
+              https://android.googlesource.com/kernel/common
+            ref: ""
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            host_common: "0"
+            no_lto: "1"
+            allow_fail: "1"
+            strict_version: "0"
+            mode: full
+          - name: vivo-6.6.89
+            kernel_version: "6.6.89"
+            vivo_psid: "111"
+            # SM7750 系
+            urls: >-
+              https://android.googlesource.com/kernel/common
+            ref: ""
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            host_common: "0"
+            no_lto: "1"
+            allow_fail: "1"
+            strict_version: "0"
+            mode: full
+          - name: vivo-6.12.58
+            kernel_version: "6.12.58"
+            vivo_psid: "164"
+            # SM8850 系
+            urls: >-
+              https://android.googlesource.com/kernel/common
+            ref: ""
+            zero_versions: "1"
+            config: gki_defconfig
+            cc: "LLVM=1"
+            llvmver: "14"
+            llvm_unprefixed: "1"
+            host_common: "0"
+            no_lto: "1"
+            allow_fail: "1"
+            strict_version: "0"
+            mode: full
           - name: android12-5.10.198
             kernel_version: "5.10.252"
             urls: >-
@@ -338,6 +425,43 @@ jobs:
           clang --version | head -1
           ld.lld --version
 
+      - name: Fetch vivo/iQOO kernel source
+        if: matrix.vivo_psid != ''
+        run: |
+          set -e
+          PSID="${{ matrix.vivo_psid }}"
+          echo "== 取 psid=$PSID 的临时直链"
+          URL=$(python3 tools/vivo_url.py "$PSID")
+          curl -fL --retry 3 --retry-delay 5 --max-time 1800 -o /tmp/vivo.tar.gz "$URL"
+          ls -lh /tmp/vivo.tar.gz
+          mkdir -p kernel-src
+          TOP=$(tar -tzf /tmp/vivo.tar.gz | head -1 | cut -d/ -f1)
+          if tar -tzf /tmp/vivo.tar.gz | head -2 | grep -qv "^$TOP/"; then
+            tar -xzf /tmp/vivo.tar.gz -C kernel-src
+          else
+            tar -xzf /tmp/vivo.tar.gz -C kernel-src --strip-components=1
+          fi
+          rm -f /tmp/vivo.tar.gz
+          cd kernel-src
+          echo "== 内核版本"
+          awk -F'= *' '/^VERSION /{a=$2} /^PATCHLEVEL /{b=$2} /^SUBLEVEL /{c=$2} END{print a"."b"."c}' Makefile
+          echo "== 探测 defconfig"
+          PICK=""
+          for c in gki_defconfig; do
+            [ -f "arch/arm64/configs/$c" ] && PICK="$c" && break
+          done
+          if [ -z "$PICK" ]; then
+            PICK=$(ls arch/arm64/configs/vendor/*_defconfig 2>/dev/null | head -1)
+            [ -n "$PICK" ] && PICK=${PICK#arch/arm64/configs/}
+          fi
+          if [ -z "$PICK" ]; then
+            PICK=$(ls arch/arm64/configs/*_defconfig 2>/dev/null | head -1)
+            [ -n "$PICK" ] && PICK=${PICK#arch/arm64/configs/}
+          fi
+          echo "defconfig = $PICK"
+          [ -n "$PICK" ] || { echo "!! 找不到 defconfig"; exit 1; }
+          echo "VIVO_CFG=$PICK" >> "$GITHUB_ENV"
+
       - name: Use vendored kernel source if present
         run: |
           if [ -d "$GITHUB_WORKSPACE/vendor-kernel" ] && [ -f "$GITHUB_WORKSPACE/vendor-kernel/Makefile" ]; then
@@ -349,7 +473,7 @@ jobs:
           fi
 
       - name: Clone kernel source
-        if: ${{ !hashFiles('vendor-kernel/Makefile') }}
+        if: ${{ !hashFiles('vendor-kernel/Makefile') && matrix.vivo_psid == '' }}
         run: |
           SHA="${{ matrix.sha }}"
           REF="${{ matrix.ref }}"
@@ -397,7 +521,10 @@ jobs:
         run: |
           cd kernel-src
           CFG="${{ matrix.config_file }}"
-          if [ -n "$CFG" ]; then
+          [ -n "$VIVO_CFG" ] && CFG=""
+          if [ -n "$VIVO_CFG" ]; then
+            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- "$VIVO_CFG"
+          elif [ -n "$CFG" ]; then
             cp "$GITHUB_WORKSPACE/$CFG" .config
             make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           else

@@ -408,11 +408,18 @@ int main(int argc, char **argv)
 	}
 
 	section(">>>驱动加载<<<");
-	printf(TAG " " K_YEL "是否加载 Wind 驱动" K_RST " " K_DIM "[1-是/2-否]：" K_RST);
+	printf(TAG " " K_YEL "是否为 VIVO/iQOO 机型" K_RST " " K_DIM "[1-是/2-否]：" K_RST);
 	fflush(stdout);
-	if (read_line(line, sizeof(line)) == 0 && line[0] == '2') {
-		k_dim("已取消");
-		return 0;
+	{
+		int is_vivo = 0;
+
+		if (read_line(line, sizeof(line)) == 0 && line[0] != '2')
+			is_vivo = 1;
+		wind_payload_set_family(is_vivo ? "vivo" : "");
+		if (is_vivo)
+			k_dim("将刷入 VIVO/iQOO 专用驱动");
+		else
+			k_dim("将刷入通用驱动");
 	}
 
 	choose_comm(&c);
