@@ -468,6 +468,13 @@ jobs:
               > drivers/block/zram/Kconfig
           fi
 
+          # 有些包多一层目录，下钻一次再找
+          if [ ! -d arch/arm64 ] && [ -d */arch/arm64 ]; then
+            SUB=$(dirname $(dirname $(ls -d */arch/arm64 | head -1)))
+            echo "== 下钻到子目录 $SUB"
+            cp -a "$SUB"/. . 2>/dev/null || true
+          fi
+
           echo "== 探测 defconfig"
           PICK=""
           for c in gki_defconfig; do

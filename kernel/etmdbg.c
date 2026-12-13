@@ -16,6 +16,18 @@
  * 避免多核同时写 trace buffer 造成互相覆盖。
  */
 
+/*
+ * kvcalloc/kvfree 在 5.8 之前不一定有；老内核退回 vmalloc + memset，
+ * 状态数组很小（几 KB），两种分配方式都可以。
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+#define ETM_ALLOC_STATES(n)  kvcalloc((n), sizeof(struct arm64_etmdbg_cpu_state), GFP_KERNEL)
+#define ETM_FREE_STATES(p)   kvfree(p)
+#else
+#define ETM_ALLOC_STATES(n)  kzalloc((n) * sizeof(struct arm64_etmdbg_cpu_state), GFP_KERNEL)
+#define ETM_FREE_STATES(p)   kfree(p)
+#endif
+
 static struct arm64_etmdbg_cpu_state *g_states;
 static int g_cpu = -1;
 static int g_active;
@@ -120,7 +132,7 @@ int wind_etm_init(void)
 {
 	int n = num_possible_cpus();
 
-	g_states = kvcalloc(n, sizeof(*g_states), GFP_KERNEL);
+	g_states = ETM_ALLOC_STATES(n);
 	if (!g_states)
 		return -ENOMEM;
 	pr_info("wind-etm: 就绪（%d 个 CPU 槽位，按需启用）\n", n);
@@ -131,7 +143,7 @@ void wind_etm_exit(void)
 {
 	if (g_active)
 		wind_etm_stop();
-	kvfree(g_states);
+	ETM_FREE_STATES(g_states);
 	g_states = NULL;
 	g_cpu = -1;
 }

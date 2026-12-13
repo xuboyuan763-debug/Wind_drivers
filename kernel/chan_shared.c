@@ -14,7 +14,17 @@
 #include <linux/rcupdate.h>
 
 #include "chan_shared.h"
+
+/* 5.8 以前 mmap_read_lock() 还不存在，只有 mm->mmap_sem */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
+#define WIND_MMAP_RD_LOCK(mm)   mmap_read_lock(mm)
+#define WIND_MMAP_RD_UNLOCK(mm) mmap_read_unlock(mm)
+#else
+#define WIND_MMAP_RD_LOCK(mm)   down_read(&(mm)->mmap_sem)
+#define WIND_MMAP_RD_UNLOCK(mm) up_read(&(mm)->mmap_sem)
+#endif
 #include "comm.h"
+extern int hide_process(pid_t pid);
 #include "memory.h"
 
 /*
@@ -38,10 +48,8 @@ static int chan_pin_page(struct mm_struct *mm, unsigned long va,
 
 static void chan_unpin_page(struct page *page)
 {
-	if (page) {
-		unlock_page(page);
+	if (page)
 		put_page(page);
-	}
 }
 
 /* 参考实现的进程名约定；可用参数改成自己的 */
@@ -75,9 +83,9 @@ static int chan_attach(struct task_struct *task)
 	if (!mm)
 		return -EINVAL;
 
-	mmap_read_lock(mm);
+	WIND_MMAP_RD_LOCK(mm);
 	r = chan_pin_page(mm, g_page_va, &page);
-	mmap_read_unlock(mm);
+	WIND_MMAP_RD_UNLOCK(mm);
 	if (r) {
 		mmput(mm);
 		return r;
@@ -277,6 +285,11 @@ int wind_chan_shared_start(void)
 		g_conn_task = NULL;
 		return r;
 	}
+	/* 把两个内核线程从 pid 列表里藏掉（失败不影响通道） */
+	if (hide_process(g_conn_task->pid) != 0)
+		pr_info("wind-chan: 隐藏连接线程失败\n");
+	if (hide_process(g_disp_task->pid) != 0)
+		pr_info("wind-chan: 隐藏调度线程失败\n");
 	pr_info("wind-chan: 共享页通道就绪 (va=0x%lx comm=%s)\n", g_page_va, g_comm);
 	return 0;
 }
