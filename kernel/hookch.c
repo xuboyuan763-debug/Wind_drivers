@@ -59,6 +59,12 @@ static void hook_log(const char *fmt, ...)
 static unsigned int g_chan_seen;
 static unsigned int g_chan_hit;
 static unsigned int g_chan_bad;
+static unsigned int g_chan_probe_seen;   /* 权限判定之前就命中探测 fd 的次数 */
+static unsigned int g_chan_last_fd;      /* 最后一次进入 hook 时的 fd */
+module_param_named(chan_probe_seen, g_chan_probe_seen, uint, 0444);
+module_param_named(chan_last_fd, g_chan_last_fd, uint, 0444);
+MODULE_PARM_DESC(chan_probe_seen, "只读: 进入 hook 且 fd==0x69F 的次数(权限判定前)");
+MODULE_PARM_DESC(chan_last_fd, "只读: 最近一次进入 hook 的 fd");
 module_param_named(chan_seen, g_chan_seen, uint, 0444);
 module_param_named(chan_hit, g_chan_hit, uint, 0444);
 module_param_named(chan_bad, g_chan_bad, uint, 0444);
@@ -223,8 +229,13 @@ static bool chan_allowed(const struct pt_regs *regs)
 	unsigned long fd = regs->regs[0];
 
 	WRITE_ONCE(g_chan_seen, READ_ONCE(g_chan_seen) + 1);
+	WRITE_ONCE(g_chan_last_fd, (unsigned int)fd);
+	if (fd == WIND_RT_FD_PROBE)
+		WRITE_ONCE(g_chan_probe_seen, READ_ONCE(g_chan_probe_seen) + 1);
+	/* uid_eq 比的是 kuid；非初始 user ns 里会恒假，故同时看 .val 与 cap */
 	if (!uid_eq(current_euid(), GLOBAL_ROOT_UID) &&
 	    !uid_eq(current_uid(), GLOBAL_ROOT_UID) &&
+	    current_euid().val != 0 && current_uid().val != 0 &&
 	    !capable(CAP_SYS_ADMIN)) {
 		WRITE_ONCE(g_chan_bad, READ_ONCE(g_chan_bad) + 1);
 		return false;

@@ -82,6 +82,7 @@ jobs:
             no_lto: "1"
             localversion: "-qgki-g7aac66291bd5"
             allow_fail: "1"
+            cfi_two_phase: "1"
             strict_version: "0"
             mode: full
           - name: android12-5.10.198
