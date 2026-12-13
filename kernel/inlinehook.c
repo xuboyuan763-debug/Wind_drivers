@@ -1,4 +1,5 @@
 #include <linux/module.h>
+#include <linux/moduleloader.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/mutex.h>
@@ -10,6 +11,13 @@
 
 #include "inlinehook.h"
 #include "memory.h"
+
+/* 4.19 的 module_memfree 尚未统一，老树用 vfree 释放 module_alloc 的内存 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0)
+#define WIND_MOD_FREE(p)	module_memfree(p)
+#else
+#define WIND_MOD_FREE(p)	vfree(p)
+#endif
 
 #define IH_STUB_LEN	16
 #define IH_SAVE_INSNS	4
@@ -91,7 +99,7 @@ struct wind_ih_hook *wind_ih_install(unsigned long target, unsigned long replace
 	r = ih_patch(target, stub, IH_STUB_LEN);
 	if (r) {
 		mutex_unlock(&g_ih_lock);
-		module_memfree((void *)h->tramp);
+		WIND_MOD_FREE((void *)h->tramp);
 		kfree(h);
 		return NULL;
 	}
@@ -134,7 +142,7 @@ void wind_ih_remove(struct wind_ih_hook *hook)
 	mutex_unlock(&g_ih_lock);
 
 	if (hook->tramp)
-		module_memfree((void *)hook->tramp);
+		WIND_MOD_FREE((void *)hook->tramp);
 	kfree(hook);
 }
 
@@ -151,7 +159,7 @@ void wind_ih_remove_all(void)
 		n = h->next;
 		ih_patch(h->target, h->saved, IH_SAVE_INSNS * 4);
 		if (h->tramp)
-			module_memfree((void *)h->tramp);
+			WIND_MOD_FREE((void *)h->tramp);
 		kfree(h);
 		h = n;
 	}
