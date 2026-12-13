@@ -175,8 +175,6 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
-            lto_jobs: "2"
-            skip_vmlinux: "1"
             mode: modpost
           - name: android15-6.6
             kernel_version: "6.6.66"
@@ -191,8 +189,6 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
-            lto_jobs: "2"
-            skip_vmlinux: "1"
             mode: modpost
           - name: android16-6.12.23
             kernel_version: "6.12.23"
@@ -206,8 +202,6 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
-            lto_jobs: "2"
-            skip_vmlinux: "1"
             mode: modpost
           - name: android17-6.18.21
             kernel_version: "6.18.21"
@@ -222,8 +216,6 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
-            lto_jobs: "2"
-            skip_vmlinux: "1"
             mode: modpost
 
     steps:
@@ -462,7 +454,7 @@ jobs:
               --disable CONFIG_CFI_CLANG \
               --disable CONFIG_CFI_ICALL_NORMALIZE_INTEGERS \
               || true
-          else
+          elif [ "${{ matrix.cfi_lto }}" = "1" ]; then
             # GKI 的模块加载器靠 __cfi_init_module 定位 init，
             # 而 CFI 依赖 LTO，必须显式打开（defconfig+olddefconfig 会自己关掉）
             # arm64 5.10 没有 ARCH_SUPPORTS_LTO_CLANG_THIN，只能 Full LTO；
