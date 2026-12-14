@@ -12,11 +12,22 @@
 #include "inlinehook.h"
 #include "memory.h"
 
-/* 4.19 的 module_memfree 尚未统一，老树用 vfree 释放 module_alloc 的内存 */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0)
-#define WIND_MOD_FREE(p)	module_memfree(p)
+/*
+ * 可执行内存分配器跨版本差异：
+ *   >= 6.10 : module_alloc 已被 execmem API 取代
+ *   >= 4.20 : module_alloc / module_memfree
+ *   <  4.20 : module_alloc / vfree（4.19 配对释放就是 vfree）
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
+#include <linux/execmem.h>
+#define WIND_EXEC_ALLOC(sz)	execmem_alloc(EXECMEM_MODULE_TEXT, (sz))
+#define WIND_EXEC_FREE(p)	execmem_free(p)
+#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0)
+#define WIND_EXEC_ALLOC(sz)	module_alloc(sz)
+#define WIND_EXEC_FREE(p)	module_memfree(p)
 #else
-#define WIND_MOD_FREE(p)	vfree(p)
+#define WIND_EXEC_ALLOC(sz)	module_alloc(sz)
+#define WIND_EXEC_FREE(p)	vfree(p)
 #endif
 
 #define IH_STUB_LEN	16
@@ -80,7 +91,7 @@ struct wind_ih_hook *wind_ih_install(unsigned long target, unsigned long replace
 	 * （3 参 → 2 参），跨版本签名不一致；module_alloc 各版本都可用，
 	 * 且返回的就是可执行映射。
 	 */
-	h->tramp = (unsigned long)module_alloc(PAGE_SIZE);
+	h->tramp = (unsigned long)WIND_EXEC_ALLOC(PAGE_SIZE);
 	if (!h->tramp) {
 		kfree(h);
 		return NULL;
@@ -99,7 +110,7 @@ struct wind_ih_hook *wind_ih_install(unsigned long target, unsigned long replace
 	r = ih_patch(target, stub, IH_STUB_LEN);
 	if (r) {
 		mutex_unlock(&g_ih_lock);
-		WIND_MOD_FREE((void *)h->tramp);
+		WIND_EXEC_FREE((void *)h->tramp);
 		kfree(h);
 		return NULL;
 	}
@@ -142,7 +153,7 @@ void wind_ih_remove(struct wind_ih_hook *hook)
 	mutex_unlock(&g_ih_lock);
 
 	if (hook->tramp)
-		WIND_MOD_FREE((void *)hook->tramp);
+		WIND_EXEC_FREE((void *)hook->tramp);
 	kfree(hook);
 }
 
@@ -159,7 +170,7 @@ void wind_ih_remove_all(void)
 		n = h->next;
 		ih_patch(h->target, h->saved, IH_SAVE_INSNS * 4);
 		if (h->tramp)
-			WIND_MOD_FREE((void *)h->tramp);
+			WIND_EXEC_FREE((void *)h->tramp);
 		kfree(h);
 		h = n;
 	}

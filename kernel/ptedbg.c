@@ -19,8 +19,10 @@
 #include "ptedbg.h"
 #include "memory.h"
 #include "resolve.h"
+#ifdef WIND_USE_FULL_EMULATOR
 #include "ext/arm64_reg.h"
 #include "ext/arm64_emulate/emulate_inst.h"
+#endif
 
 /*
  * DPTDBG 双页表断点 —— 完整移植 lsnbm/Linux-android-arm64 的 arm64_ptedbg
@@ -72,7 +74,9 @@ static int pt_sync_handler(struct kprobe *kp, struct pt_regs *kregs)
 	struct pt_regs *regs = (struct pt_regs *)kregs->regs[0];
 	struct mm_struct *mm = current->mm;
 	struct wind_pt_slot *s;
+#ifdef WIND_USE_FULL_EMULATOR
 	struct fp_regs *fp;
+#endif
 	u64 esr, pc;
 	u32 ec, fsc;
 
@@ -101,6 +105,7 @@ static int pt_sync_handler(struct kprobe *kp, struct pt_regs *kregs)
 	s->st.last_pc = pc;
 	s->st.last_x0 = regs->regs[0];
 
+#ifdef WIND_USE_FULL_EMULATOR
 	/* FP/SIMD 现场整批只读一次 */
 	fp = kmalloc(sizeof(*fp), GFP_ATOMIC);
 	if (!fp) {
@@ -128,6 +133,16 @@ static int pt_sync_handler(struct kprobe *kp, struct pt_regs *kregs)
 
 	/* 1 = 跳过原生同步异常处理，直接 ret_to_user */
 	return 1;
+#else
+	/*
+	 * 未启用完整模拟器（默认）：临时恢复原 PTE 放行这次访问，
+	 * 交给原生异常处理完成。命中统计照常记录，只是不做指令重放。
+	 */
+	if (s->pin.valid)
+		wind_pte_pin_write(&s->pin, s->st.va, ~(pteval_t)0, s->orig);
+	mutex_unlock(&g_pt_lock);
+	return 0;
+#endif
 }
 
 int wind_pt_add(pid_t tgid, u64 va, u64 len, u32 kind)

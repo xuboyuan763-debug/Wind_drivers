@@ -1,6 +1,5 @@
 # 精简体积: 尺寸优化, 去除 unwinder 表
 ccflags-y += -DWIND_BUILD_STAMP='"$(shell date -u +%Y%m%d-%H%M)-$(shell git -C $(src)/.. rev-parse --short HEAD 2>/dev/null || echo nogit)"'
-KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
 ccflags-y += -Os -fno-unwind-tables -fno-asynchronous-unwind-tables
 # 4.x 内核默认 -std=gnu89，移植来的解码器/执行器用了 C99 的循环内声明，
 # 只对 <5 的树放宽到 gnu99，不影响 5.x/6.x
@@ -17,11 +16,16 @@ wind-y := sym.o memory.o process.o entry.o hide.o kgsl.o paras.o ace.o windcfg.o
           touch.o udp.o gyro.o uxn.o api.o \
           windlic.o lic_core.o hookch.o ipibp.o clonebp_6.0.o el0t.o emo_vm.o emo_blob.o
 wind-y += rthook.o
+# 完整 ARM64 模拟器开关（默认关：需要 FP/SIMD 汇编，内核默认禁止）
+#   make ... WIND_FULL_EMU=1 可打开（同时会剥离 -mgeneral-regs-only）
+WIND_FULL_EMU ?= 0
+
 # 从 lsnbm/Linux-android-arm64 移植的模块
 wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o ghost.o vinput.o
 
-# ETMDBG 依赖 TRBE/TSB 与 SMCCC 定义（5.15+ 才齐全），低版本用空实现
-ifeq ($(shell test $(VERSION) -gt 5 -o \( $(VERSION) -eq 5 -a $(PATCHLEVEL) -ge 15 \) && echo yes),yes)
+# ETMDBG 依赖 ext/arm64_reg.h（内含 Q 寄存器汇编），
+# 与完整模拟器同一开关：默认用空实现
+ifeq ($(WIND_FULL_EMU),1)
 wind-y += etmdbg.o
 else
 wind-y += etmdbg_stub.o
@@ -41,7 +45,16 @@ ext_objs := ext/arm64_decode/arm64_decode.o \
             ext/arm64_emulate/arm64_emulate_register.o \
             ext/arm64_emulate/arm64_emulate_simd.o \
             ext/arm64_encode/arm64_encode.o
+# 完整 ARM64 模拟器：需要 FP/SIMD 汇编（Q0-Q31），
+# 而内核默认 -mgeneral-regs-only 禁止；只有在工具链允许时才开：
+#   make ... WIND_FULL_EMU=1
+ifeq ($(WIND_FULL_EMU),1)
+ccflags-y += -DWIND_USE_FULL_EMULATOR
+# 打开模拟器时必须去掉 -mgeneral-regs-only（它禁止 Q0-Q31），
+# 这里用 make 层面剥离，作用于本模块全部目标文件
+KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
 wind-y += $(ext_objs)
+endif
 
 # 体积：分节 + 链接期回收未用代码，并去掉调试信息
 ccflags-y += -ffunction-sections -fdata-sections -fno-common
