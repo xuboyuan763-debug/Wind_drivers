@@ -581,7 +581,16 @@ jobs:
           fi
           echo "[OK] clang 内建头可用"
           echo "AOSP_CLANG_BIN=/opt/aosp-clang/bin" >> "$GITHUB_ENV"
-          echo "FULL_EMU=1" >> "$GITHUB_ENV"
+          # 完整模拟器严格按需开启：矩阵里 full_emu: "1" 才编 ext/。
+          # 原因：ext/ 的硬件模板依赖 LSE/CRC/SIMD 指令，各代 clang 的
+          # 汇编器支持程度不一致，默认开启会把整条流水线拖红。
+          if [ "${{ matrix.full_emu }}" = "1" ]; then
+            echo "FULL_EMU=1" >> "$GITHUB_ENV"
+            echo "本条目启用完整模拟器"
+          else
+            echo "FULL_EMU=0" >> "$GITHUB_ENV"
+            echo "本条目默认不编模拟器（ptedbg 走 PTE 放行兜底）"
+          fi
 
       - name: Clone kernel source
         if: ${{ !hashFiles('vendor-kernel/Makefile') && matrix.vivo_psid == '' }}
