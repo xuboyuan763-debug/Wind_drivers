@@ -523,34 +523,42 @@ jobs:
         env:
           CLANG_TAG: ${{ matrix.aosp_clang }}
         run: |
-          set -e
           if [ -z "$CLANG_TAG" ]; then
             echo "本条目未指定 aosp_clang，沿用系统 LLVM"
+            echo "FULL_EMU=0" >> "$GITHUB_ENV"
             exit 0
           fi
-          B="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/$CLANG_TAG.tar.gz"
-          M="https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/$CLANG_TAG.tar.gz"
+          REPO="platform/prebuilts/clang/host/linux-x86"
           ok=0
-          for url in "$B" "$M"; do
-            echo "== 下载 $url"
-            if curl -fL --retry 4 --retry-delay 5 --max-time 1800 -o /tmp/clang.tar.gz "$url"; then
-              ok=1; break
-            fi
-            echo "!! 该源失败，换下一个"
+          for ref in refs/heads/main refs/heads/master main; do
+            for host in https://android.googlesource.com https://mirrors.tuna.tsinghua.edu.cn/git/AOSP; do
+              url="$host/$REPO/+archive/$ref/$CLANG_TAG.tar.gz"
+              echo "== 尝试 $url"
+              if curl -fL --retry 2 --retry-delay 3 --max-time 900 -o /tmp/clang.tar.gz "$url"; then
+                if [ -s /tmp/clang.tar.gz ] && tar -tzf /tmp/clang.tar.gz >/dev/null 2>&1; then ok=1; break 2; fi
+              fi
+            done
           done
           if [ "$ok" != "1" ]; then
-            echo "::error::AOSP clang 下载失败（$CLANG_TAG）"
-            exit 1
+            echo "::warning::AOSP clang（$CLANG_TAG）取不到，本条目回退系统 LLVM + 关闭完整模拟器"
+            echo "FULL_EMU=0" >> "$GITHUB_ENV"
+            rm -f /tmp/clang.tar.gz
+            exit 0
           fi
           sudo mkdir -p /opt/aosp-clang
-          sudo tar -xzf /tmp/clang.tar.gz -C /opt/aosp-clang --strip-components=0 2>/dev/null \
-            || sudo tar -xzf /tmp/clang.tar.gz -C /opt/aosp-clang
+          sudo tar -xzf /tmp/clang.tar.gz -C /opt/aosp-clang
           rm -f /tmp/clang.tar.gz
-          # 有的包会多一层 bin/
-          if [ -d /opt/aosp-clang/bin ]; then R=/opt/aosp-clang; else R=$(dirname $(dirname $(ls -d /opt/aosp-clang*/bin 2>/dev/null | head -1))); fi
-          echo "AOSP clang 根目录: $R"
-          echo "AOSP_CLANG_BIN=$R/bin" >> "$GITHUB_ENV"
+          if [ -d /opt/aosp-clang/bin ]; then R=/opt/aosp-clang
+          else R=$(ls -d /opt/aosp-clang/*/bin 2>/dev/null | head -1); R=$(dirname "$R"); fi
+          if [ ! -x "$R/bin/clang" ]; then
+            echo "::warning::AOSP clang 解包后没有 bin/clang，回退系统 LLVM"
+            echo "FULL_EMU=0" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          echo "AOSP clang: $R"
           "$R/bin/clang" --version | head -2
+          echo "AOSP_CLANG_BIN=$R/bin" >> "$GITHUB_ENV"
+          echo "FULL_EMU=1" >> "$GITHUB_ENV"
 
       - name: Clone kernel source
         if: ${{ !hashFiles('vendor-kernel/Makefile') && matrix.vivo_psid == '' }}
@@ -902,7 +910,7 @@ jobs:
             CCP="${{ matrix.cc }}"
           fi
           make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- $HCF \
-            KBUILD_MODPOST_WARN=1 WIND_FULL_EMU=1 -j"$(nproc)" M=drivers/wind modules
+            KBUILD_MODPOST_WARN=1 WIND_FULL_EMU=${FULL_EMU:-0} -j"$(nproc)" M=drivers/wind modules
 
       - name: Zero __versions (no-CRC route)
         if: matrix.zero_versions
