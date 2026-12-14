@@ -195,7 +195,7 @@ static long chan_call(u32 op, unsigned long arg)
 	return wind_dispatch_ioctl(op, arg);
 }
 
-static long chan_frame(unsigned long uptr)
+static __maybe_unused long chan_frame(unsigned long uptr)
 {
 	struct wind_chan_frame f;
 	u8 calc[32];

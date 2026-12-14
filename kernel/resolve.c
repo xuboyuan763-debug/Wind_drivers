@@ -57,12 +57,14 @@ int wind_module_base_by_name(const char *name, unsigned long *base,
 		return -EINVAL;
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
-	/* 6.6 起（含 Android 分支）struct module 用 mem[] 布局，没有 core_layout */
+	/*
+	 * 6.6 起（含 Android 分支）struct module 改用 mem[] 布局，没有 core_layout，
+	 * 这里直接返回不支持；调用方应改用进程侧扫描。
+	 */
 	return -EOPNOTSUPP;
 #else
-	struct module *m;
+	struct module *m = find_module(name);
 
-	m = find_module(name);
 	if (!m)
 		return -ENOENT;
 	if (base)

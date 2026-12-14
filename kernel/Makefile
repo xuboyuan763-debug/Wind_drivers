@@ -61,5 +61,7 @@ ccflags-y += -ffunction-sections -fdata-sections -fno-common
 ccflags-y += -UDEBUG
 
 
-# 链接期回收未被引用的函数/数据段（配合上面的 -ffunction-sections）
-ldflags-y += --gc-sections
+# 注意：这里不加 --gc-sections。
+# 4.19 的 binutils ld 对可重定位(.ko)链接要求显式 -e/-u 根符号，
+# 加了这个参数会直接报 "requires a defined symbol root"。
+# 体积压缩交给 -ffunction-sections 与载荷 gzip。
