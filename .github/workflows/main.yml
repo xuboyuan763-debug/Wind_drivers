@@ -66,7 +66,7 @@ jobs:
             lto_jobs: "2"
             allow_fail: "1"
             cfi_two_phase: "1"
-            aosp_clang: "clang-r416183b"
+            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: android12-5.4.191-qgki
             kernel_version: "5.4.190"
@@ -85,7 +85,7 @@ jobs:
             allow_fail: "1"
             cfi_two_phase: "1"
             strict_version: "0"
-            aosp_clang: "clang-r416183b"
+            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: vivo-5.10.246
             kernel_version: "5.10.246"
@@ -104,7 +104,7 @@ jobs:
             cfi_two_phase: "1"
             allow_fail: "1"
             strict_version: "0"
-            aosp_clang: "clang-r450784e"
+            aosp_clang: "LeafOS-experimental/android_prebuilts_clang_kernel_linux-x86_clang-r450784e@leaf-4.0"
             mode: full
           - name: vivo-5.15.178
             kernel_version: "5.15.178"
@@ -123,7 +123,7 @@ jobs:
             cfi_two_phase: "1"
             allow_fail: "1"
             strict_version: "0"
-            aosp_clang: "clang-r487747c"
+            aosp_clang: "halogenOS/android_prebuilts_clang_host_linux-x86_clang-r487747c@XOS-13.0"
             mode: full
           - name: vivo-6.1.145
             kernel_version: "6.1.145"
@@ -141,7 +141,7 @@ jobs:
             no_lto: "1"
             allow_fail: "1"
             strict_version: "0"
-            aosp_clang: "clang-r487747c"
+            aosp_clang: "halogenOS/android_prebuilts_clang_host_linux-x86_clang-r487747c@XOS-13.0"
             mode: full
           - name: vivo-6.6.89
             kernel_version: "6.6.89"
@@ -159,7 +159,7 @@ jobs:
             no_lto: "1"
             allow_fail: "1"
             strict_version: "0"
-            aosp_clang: "clang-r510928"
+            aosp_clang: "ag-sdc-ci/prebuilts_host_clang-r510928@universal"
             mode: full
           - name: vivo-6.12.58
             kernel_version: "6.12.58"
@@ -177,7 +177,7 @@ jobs:
             no_lto: "1"
             allow_fail: "1"
             strict_version: "0"
-            aosp_clang: "clang-r530567"
+            aosp_clang: "msft-mirror-aosp/platform.prebuilts.clang.host.linux-x86@master#clang-r530567"
             mode: full
           - name: android12-5.10.198
             kernel_version: "5.10.252"
@@ -194,7 +194,7 @@ jobs:
             no_lto: "1"
             lto_jobs: "2"
             cfi_two_phase: "1"
-            aosp_clang: "clang-r450784e"
+            aosp_clang: "LeafOS-experimental/android_prebuilts_clang_kernel_linux-x86_clang-r450784e@leaf-4.0"
             mode: full
           - name: android13-5.15.149
             kernel_version: "5.15.167"
@@ -212,7 +212,7 @@ jobs:
             no_lto: "1"
             lto_jobs: "2"
             cfi_two_phase: "1"
-            aosp_clang: "clang-r487747c"
+            aosp_clang: "halogenOS/android_prebuilts_clang_host_linux-x86_clang-r487747c@XOS-13.0"
             mode: full
           - name: android11-4.19.157
             kernel_version: "4.19.157"
@@ -228,7 +228,7 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
-            aosp_clang: "clang-r416183b"
+            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: android11-4.19.191
             kernel_version: "4.19.191"
@@ -244,7 +244,7 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
-            aosp_clang: "clang-r416183b"
+            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: android11-4.19.113
             kernel_version: "4.19.113"
@@ -260,7 +260,7 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
-            aosp_clang: "clang-r416183b"
+            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: android14-6.1
             kernel_version: ""
@@ -275,7 +275,7 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
-            aosp_clang: "clang-r487747c"
+            aosp_clang: "halogenOS/android_prebuilts_clang_host_linux-x86_clang-r487747c@XOS-13.0"
             mode: modpost
           - name: android15-6.6
             kernel_version: "6.6.66"
@@ -290,7 +290,7 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
-            aosp_clang: "clang-r510928"
+            aosp_clang: "ag-sdc-ci/prebuilts_host_clang-r510928@universal"
             mode: modpost
           - name: android16-6.12.23
             kernel_version: "6.12.23"
@@ -304,7 +304,7 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
-            aosp_clang: "clang-r530567"
+            aosp_clang: "msft-mirror-aosp/platform.prebuilts.clang.host.linux-x86@master#clang-r530567"
             mode: modpost
           - name: android17-6.18.21
             kernel_version: "6.18.21"
@@ -319,7 +319,7 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
-            aosp_clang: "clang-r547379"
+            aosp_clang: "msft-mirror-aosp/platform.prebuilts.clang.host.linux-x86@master#clang-r547379"
             mode: modpost
 
     steps:
@@ -521,43 +521,60 @@ jobs:
 
       - name: Install AOSP prebuilt clang
         env:
-          CLANG_TAG: ${{ matrix.aosp_clang }}
+          SPEC: ${{ matrix.aosp_clang }}
         run: |
-          if [ -z "$CLANG_TAG" ]; then
-            echo "本条目未指定 aosp_clang，沿用系统 LLVM"
+          if [ -z "$SPEC" ]; then
+            echo "未指定 aosp_clang，沿用系统 LLVM"
             echo "FULL_EMU=0" >> "$GITHUB_ENV"
             exit 0
           fi
-          REPO="platform/prebuilts/clang/host/linux-x86"
+          REPO="${SPEC%%@*}"; REST="${SPEC#*@}"
+          BRANCH="${REST%%#*}"; SUB=""
+          case "$REST" in *"#"*) SUB="${REST#*#}" ;; esac
+          echo "repo=$REPO branch=$BRANCH subdir=${SUB:-<bin/lib/include>}"
+
+          if [ -n "$SUB" ]; then SET="$SUB"; else SET="bin lib include"; fi
+
           ok=0
-          for ref in refs/heads/main refs/heads/master main; do
-            for host in https://android.googlesource.com https://mirrors.tuna.tsinghua.edu.cn/git/AOSP; do
-              url="$host/$REPO/+archive/$ref/$CLANG_TAG.tar.gz"
-              echo "== 尝试 $url"
-              if curl -fL --retry 2 --retry-delay 3 --max-time 900 -o /tmp/clang.tar.gz "$url"; then
-                if [ -s /tmp/clang.tar.gz ] && tar -tzf /tmp/clang.tar.gz >/dev/null 2>&1; then ok=1; break 2; fi
+          for attempt in 1 2 3; do
+            echo "== 第 $attempt 次尝试"
+            rm -rf /tmp/clangrepo
+            if git clone --depth 1 --filter=blob:none --no-checkout \
+                 -b "$BRANCH" "https://github.com/$REPO.git" /tmp/clangrepo 2>&1 | tail -2; then
+              cd /tmp/clangrepo
+              git sparse-checkout init --cone || true
+              git sparse-checkout set $SET || true
+              if git checkout 2>&1 | tail -2; then
+                # 找到 bin/clang（可能在根，也可能在子目录）
+                CAND=""
+                for d in . "$SUB"; do
+                  [ -n "$d" ] || continue
+                  if [ -x "$d/bin/clang" ]; then CAND="$d"; break; fi
+                done
+                if [ -n "$CAND" ]; then
+                  R=$(cd "$CAND" && pwd); ok=1; break
+                fi
               fi
-            done
+            fi
+            sleep 5
           done
+
           if [ "$ok" != "1" ]; then
-            echo "::warning::AOSP clang（$CLANG_TAG）取不到，本条目回退系统 LLVM + 关闭完整模拟器"
+            echo "::warning::AOSP clang 拉取失败（$SPEC），本条目回退系统 LLVM + 关闭完整模拟器"
             echo "FULL_EMU=0" >> "$GITHUB_ENV"
-            rm -f /tmp/clang.tar.gz
             exit 0
           fi
+
           sudo mkdir -p /opt/aosp-clang
-          sudo tar -xzf /tmp/clang.tar.gz -C /opt/aosp-clang
-          rm -f /tmp/clang.tar.gz
-          if [ -d /opt/aosp-clang/bin ]; then R=/opt/aosp-clang
-          else R=$(ls -d /opt/aosp-clang/*/bin 2>/dev/null | head -1); R=$(dirname "$R"); fi
-          if [ ! -x "$R/bin/clang" ]; then
-            echo "::warning::AOSP clang 解包后没有 bin/clang，回退系统 LLVM"
+          sudo cp -a "$R"/. /opt/aosp-clang/
+          rm -rf /tmp/clangrepo
+          export PATH="/opt/aosp-clang/bin:$PATH"
+          if ! /opt/aosp-clang/bin/clang --version; then
+            echo "::warning::clang 无法运行，回退系统 LLVM"
             echo "FULL_EMU=0" >> "$GITHUB_ENV"
             exit 0
           fi
-          echo "AOSP clang: $R"
-          "$R/bin/clang" --version | head -2
-          echo "AOSP_CLANG_BIN=$R/bin" >> "$GITHUB_ENV"
+          echo "AOSP_CLANG_BIN=/opt/aosp-clang/bin" >> "$GITHUB_ENV"
           echo "FULL_EMU=1" >> "$GITHUB_ENV"
 
       - name: Clone kernel source
@@ -614,7 +631,13 @@ jobs:
             make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- "$VIVO_CFG"
           elif [ -n "$CFG" ]; then
             cp "$GITHUB_WORKSPACE/$CFG" .config
-            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+            if [ -n "$AOSP_CLANG_BIN" ]; then
+            export PATH="$AOSP_CLANG_BIN:$PATH"
+            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+          else
+            CCP="${{ matrix.cc }}"
+          fi
+          make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           else
             make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- ${{ matrix.config }}
           fi
@@ -687,7 +710,13 @@ jobs:
             done
           fi
 
-          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          if [ -n "$AOSP_CLANG_BIN" ]; then
+            export PATH="$AOSP_CLANG_BIN:$PATH"
+            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+          else
+            CCP="${{ matrix.cc }}"
+          fi
+          make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           if grep -q '^CONFIG_TRIM_UNUSED_KSYMS=y' .config; then
             echo "::error::TRIM_UNUSED_KSYMS 还是 y"
@@ -737,13 +766,19 @@ jobs:
           echo "并发: $JOBS"
           if [ "${{ matrix.skip_vmlinux }}" = "1" ]; then
             echo "== 只做 modules_prepare（跳过 vmlinux 的 Full LTO 链接，防 OOM）"
-            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- $HCF -j"$JOBS" modules_prepare
+            make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- $HCF -j"$JOBS" modules_prepare
             : > Module.symvers
             echo "空 Module.symvers（模块用 KBUILD_MODPOST_WARN=1 编译）"
             exit 0
           fi
           if [ "${{ matrix.mode }}" = "full" ]; then
-            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- $HCF -j"$JOBS" modules \
+            if [ -n "$AOSP_CLANG_BIN" ]; then
+            export PATH="$AOSP_CLANG_BIN:$PATH"
+            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+          else
+            CCP="${{ matrix.cc }}"
+          fi
+          make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- $HCF -j"$JOBS" modules \
               || echo "!! 完整构建非零退出，先看有没有 symvers"
             if [ -s vmlinux.symvers ]; then
               cp vmlinux.symvers Module.symvers
@@ -848,7 +883,13 @@ jobs:
             --disable CONFIG_LTO_CLANG_THIN \
             --enable  CONFIG_LTO_CLANG_FULL \
             --enable  CONFIG_CFI_CLANG
-          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          if [ -n "$AOSP_CLANG_BIN" ]; then
+            export PATH="$AOSP_CLANG_BIN:$PATH"
+            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+          else
+            CCP="${{ matrix.cc }}"
+          fi
+          make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
           # 若 FULL 不可用，再试 THIN（部分树只支持 ThinLTO）
           if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
@@ -857,7 +898,13 @@ jobs:
               --disable CONFIG_LTO_CLANG_FULL \
               --enable  CONFIG_LTO_CLANG_THIN \
               --enable  CONFIG_CFI_CLANG
-            make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+            if [ -n "$AOSP_CLANG_BIN" ]; then
+            export PATH="$AOSP_CLANG_BIN:$PATH"
+            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+          else
+            CCP="${{ matrix.cc }}"
+          fi
+          make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
           fi
 
           if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
