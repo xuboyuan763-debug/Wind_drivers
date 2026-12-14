@@ -66,7 +66,6 @@ jobs:
             lto_jobs: "2"
             allow_fail: "1"
             cfi_two_phase: "1"
-            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: android12-5.4.191-qgki
             kernel_version: "5.4.190"
@@ -85,7 +84,6 @@ jobs:
             allow_fail: "1"
             cfi_two_phase: "1"
             strict_version: "0"
-            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: vivo-5.10.246
             kernel_version: "5.10.246"
@@ -228,7 +226,6 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
-            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: android11-4.19.191
             kernel_version: "4.19.191"
@@ -244,7 +241,6 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
-            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: android11-4.19.113
             kernel_version: "4.19.113"
@@ -260,7 +256,6 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
-            aosp_clang: "crdroidandroid/android_prebuilts_clang_host_linux-x86_clang-r416183b@11.0"
             mode: full
           - name: android14-6.1
             kernel_version: ""
@@ -533,7 +528,7 @@ jobs:
           case "$REST" in *"#"*) SUB="${REST#*#}" ;; esac
           echo "repo=$REPO branch=$BRANCH subdir=${SUB:-<bin/lib/include>}"
 
-          if [ -n "$SUB" ]; then SET="$SUB"; else SET="bin lib include"; fi
+          if [ -n "$SUB" ]; then SET="$SUB"; else SET="bin lib lib64 libexec include"; fi
 
           ok=0
           for attempt in 1 2 3; do
@@ -575,11 +570,16 @@ jobs:
           rm -rf /tmp/clangrepo
           export PATH="/opt/aosp-clang/bin:$PATH"
           cd /tmp
-          if ! /opt/aosp-clang/bin/clang --version; then
-            echo "::warning::clang 无法运行，回退系统 LLVM"
+          echo "== clang 版本"
+          /opt/aosp-clang/bin/clang --version || { echo "::warning::clang 无法运行"; echo "FULL_EMU=0" >> "$GITHUB_ENV"; exit 0; }
+          echo "== 资源头自检（stdarg.h 等内建头）"
+          printf '#include <stdarg.h>\nint f(int a,...){va_list v;return a;}\n' > /tmp/t.c
+          if ! /opt/aosp-clang/bin/clang --target=aarch64-linux-gnu -c /tmp/t.c -o /tmp/t.o; then
+            echo "::warning::clang 内建头不全（资源目录缺失），回退系统 LLVM"
             echo "FULL_EMU=0" >> "$GITHUB_ENV"
             exit 0
           fi
+          echo "[OK] clang 内建头可用"
           echo "AOSP_CLANG_BIN=/opt/aosp-clang/bin" >> "$GITHUB_ENV"
           echo "FULL_EMU=1" >> "$GITHUB_ENV"
 
