@@ -52,7 +52,13 @@ ifeq ($(WIND_FULL_EMU),1)
 ccflags-y += -DWIND_USE_FULL_EMULATOR
 # 模拟器的硬件模板用了 LSE 原子指令与 CRC/FP 扩展，
 # 内核默认 -march=armv8-a 不允许，必须显式抬到 armv8.5-a
-ccflags-y += -march=armv8.5-a
+ccflags-y += -march=armv8.5-a+crc+lse+fullfp16
+# 5.10 的 Kbuild 会传 -no-integrated-as，交给 binutils 的 as；
+# 那个 as 不认 clang 的 fullfp16 拼法，也常因参数不匹配直接失败。
+# 强制用 clang 自己的集成汇编器，它认识 -march 里的全部特性。
+ifeq ($(shell test $(VERSION) -eq 5 -a $(PATCHLEVEL) -eq 10 && echo yes),yes)
+ccflags-y += -fintegrated-as
+endif
 # 打开模拟器时必须去掉 -mgeneral-regs-only（它禁止 Q0-Q31），
 # 这里用 make 层面剥离，作用于本模块全部目标文件
 KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
