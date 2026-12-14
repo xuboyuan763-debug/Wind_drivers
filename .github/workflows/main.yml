@@ -66,6 +66,7 @@ jobs:
             lto_jobs: "2"
             allow_fail: "1"
             cfi_two_phase: "1"
+            aosp_clang: "clang-r416183b"
             mode: full
           - name: android12-5.4.191-qgki
             kernel_version: "5.4.190"
@@ -84,6 +85,7 @@ jobs:
             allow_fail: "1"
             cfi_two_phase: "1"
             strict_version: "0"
+            aosp_clang: "clang-r416183b"
             mode: full
           - name: vivo-5.10.246
             kernel_version: "5.10.246"
@@ -102,6 +104,7 @@ jobs:
             cfi_two_phase: "1"
             allow_fail: "1"
             strict_version: "0"
+            aosp_clang: "clang-r450784e"
             mode: full
           - name: vivo-5.15.178
             kernel_version: "5.15.178"
@@ -120,6 +123,7 @@ jobs:
             cfi_two_phase: "1"
             allow_fail: "1"
             strict_version: "0"
+            aosp_clang: "clang-r487747c"
             mode: full
           - name: vivo-6.1.145
             kernel_version: "6.1.145"
@@ -137,6 +141,7 @@ jobs:
             no_lto: "1"
             allow_fail: "1"
             strict_version: "0"
+            aosp_clang: "clang-r487747c"
             mode: full
           - name: vivo-6.6.89
             kernel_version: "6.6.89"
@@ -154,6 +159,7 @@ jobs:
             no_lto: "1"
             allow_fail: "1"
             strict_version: "0"
+            aosp_clang: "clang-r510928"
             mode: full
           - name: vivo-6.12.58
             kernel_version: "6.12.58"
@@ -171,6 +177,7 @@ jobs:
             no_lto: "1"
             allow_fail: "1"
             strict_version: "0"
+            aosp_clang: "clang-r530567"
             mode: full
           - name: android12-5.10.198
             kernel_version: "5.10.252"
@@ -187,6 +194,7 @@ jobs:
             no_lto: "1"
             lto_jobs: "2"
             cfi_two_phase: "1"
+            aosp_clang: "clang-r450784e"
             mode: full
           - name: android13-5.15.149
             kernel_version: "5.15.167"
@@ -204,6 +212,7 @@ jobs:
             no_lto: "1"
             lto_jobs: "2"
             cfi_two_phase: "1"
+            aosp_clang: "clang-r487747c"
             mode: full
           - name: android11-4.19.157
             kernel_version: "4.19.157"
@@ -219,6 +228,7 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
+            aosp_clang: "clang-r416183b"
             mode: full
           - name: android11-4.19.191
             kernel_version: "4.19.191"
@@ -234,6 +244,7 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
+            aosp_clang: "clang-r416183b"
             mode: full
           - name: android11-4.19.113
             kernel_version: "4.19.113"
@@ -249,6 +260,7 @@ jobs:
             llvm_unprefixed: "1"
             host_common: "1"
             no_lto: "0"
+            aosp_clang: "clang-r416183b"
             mode: full
           - name: android14-6.1
             kernel_version: ""
@@ -263,6 +275,7 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
+            aosp_clang: "clang-r487747c"
             mode: modpost
           - name: android15-6.6
             kernel_version: "6.6.66"
@@ -277,6 +290,7 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
+            aosp_clang: "clang-r510928"
             mode: modpost
           - name: android16-6.12.23
             kernel_version: "6.12.23"
@@ -290,6 +304,7 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
+            aosp_clang: "clang-r530567"
             mode: modpost
           - name: android17-6.18.21
             kernel_version: "6.18.21"
@@ -304,6 +319,7 @@ jobs:
             llvm_unprefixed: "0"
             host_common: "0"
             no_lto: "0"
+            aosp_clang: "clang-r547379"
             mode: modpost
 
     steps:
@@ -502,6 +518,39 @@ jobs:
           else
             echo "== 无 vendor 源码，走公开源克隆"
           fi
+
+      - name: Install AOSP prebuilt clang
+        env:
+          CLANG_TAG: ${{ matrix.aosp_clang }}
+        run: |
+          set -e
+          if [ -z "$CLANG_TAG" ]; then
+            echo "本条目未指定 aosp_clang，沿用系统 LLVM"
+            exit 0
+          fi
+          B="https://android.googlesource.com/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/$CLANG_TAG.tar.gz"
+          M="https://mirrors.tuna.tsinghua.edu.cn/git/AOSP/platform/prebuilts/clang/host/linux-x86/+archive/refs/heads/main/$CLANG_TAG.tar.gz"
+          ok=0
+          for url in "$B" "$M"; do
+            echo "== 下载 $url"
+            if curl -fL --retry 4 --retry-delay 5 --max-time 1800 -o /tmp/clang.tar.gz "$url"; then
+              ok=1; break
+            fi
+            echo "!! 该源失败，换下一个"
+          done
+          if [ "$ok" != "1" ]; then
+            echo "::error::AOSP clang 下载失败（$CLANG_TAG）"
+            exit 1
+          fi
+          sudo mkdir -p /opt/aosp-clang
+          sudo tar -xzf /tmp/clang.tar.gz -C /opt/aosp-clang --strip-components=0 2>/dev/null \
+            || sudo tar -xzf /tmp/clang.tar.gz -C /opt/aosp-clang
+          rm -f /tmp/clang.tar.gz
+          # 有的包会多一层 bin/
+          if [ -d /opt/aosp-clang/bin ]; then R=/opt/aosp-clang; else R=$(dirname $(dirname $(ls -d /opt/aosp-clang*/bin 2>/dev/null | head -1))); fi
+          echo "AOSP clang 根目录: $R"
+          echo "AOSP_CLANG_BIN=$R/bin" >> "$GITHUB_ENV"
+          "$R/bin/clang" --version | head -2
 
       - name: Clone kernel source
         if: ${{ !hashFiles('vendor-kernel/Makefile') && matrix.vivo_psid == '' }}
@@ -813,7 +862,13 @@ jobs:
           done
           grep -E "CONFIG_(LTO_CLANG_FULL|CFI_CLANG)[= ]" .config || true
           echo "== 重新生成模块所需头文件"
-          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- \
+          if [ -n "$AOSP_CLANG_BIN" ]; then
+            export PATH="$AOSP_CLANG_BIN:$PATH"
+            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+          else
+            CCP="${{ matrix.cc }}"
+          fi
+          make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- \
             KBUILD_MODPOST_WARN=1 -j"${{ matrix.lto_jobs || 2 }}" modules_prepare
 
       - name: Download license
@@ -839,8 +894,15 @@ jobs:
           mkdir -p kernel-src/drivers/wind
           cp -r kernel/* kernel-src/drivers/wind/
           cd kernel-src
-          make ARCH=arm64 ${{ matrix.cc }} CROSS_COMPILE=aarch64-linux-gnu- $HCF \
-            KBUILD_MODPOST_WARN=1 -j"$(nproc)" M=drivers/wind modules
+          if [ -n "$AOSP_CLANG_BIN" ]; then
+            export PATH="$AOSP_CLANG_BIN:$PATH"
+            echo "== 使用 AOSP clang: $(command -v clang)"
+            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+          else
+            CCP="${{ matrix.cc }}"
+          fi
+          make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- $HCF \
+            KBUILD_MODPOST_WARN=1 WIND_FULL_EMU=1 -j"$(nproc)" M=drivers/wind modules
 
       - name: Zero __versions (no-CRC route)
         if: matrix.zero_versions
