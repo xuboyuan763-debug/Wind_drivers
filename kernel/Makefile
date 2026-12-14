@@ -50,6 +50,9 @@ ext_objs := ext/arm64_decode/arm64_decode.o \
 #   make ... WIND_FULL_EMU=1
 ifeq ($(WIND_FULL_EMU),1)
 ccflags-y += -DWIND_USE_FULL_EMULATOR
+# 模拟器的硬件模板用了 LSE 原子指令与 CRC/FP 扩展，
+# 内核默认 -march=armv8-a 不允许，必须显式抬到 armv8.5-a
+ccflags-y += -march=armv8.5-a
 # 打开模拟器时必须去掉 -mgeneral-regs-only（它禁止 Q0-Q31），
 # 这里用 make 层面剥离，作用于本模块全部目标文件
 KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
