@@ -538,6 +538,8 @@ jobs:
           ok=0
           for attempt in 1 2 3; do
             echo "== 第 $attempt 次尝试"
+            # 每轮先回到安全目录，避免上一轮 cd 进临时目录后把它删掉
+            cd "$GITHUB_WORKSPACE" 2>/dev/null || cd /
             rm -rf /tmp/clangrepo
             if git clone --depth 1 --filter=blob:none --no-checkout \
                  -b "$BRANCH" "https://github.com/$REPO.git" /tmp/clangrepo 2>&1 | tail -2; then
@@ -565,10 +567,14 @@ jobs:
             exit 0
           fi
 
+          # 关键：先离开临时目录再删它，否则 cwd 被删后 clang 报
+          # "failed to read working directory: getwd: no such file or directory"
+          cd /
           sudo mkdir -p /opt/aosp-clang
           sudo cp -a "$R"/. /opt/aosp-clang/
           rm -rf /tmp/clangrepo
           export PATH="/opt/aosp-clang/bin:$PATH"
+          cd /tmp
           if ! /opt/aosp-clang/bin/clang --version; then
             echo "::warning::clang 无法运行，回退系统 LLVM"
             echo "FULL_EMU=0" >> "$GITHUB_ENV"
