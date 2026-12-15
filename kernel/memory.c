@@ -25,6 +25,7 @@
 #include <linux/kernel.h>
 #include <linux/jiffies.h>
 #include <linux/spinlock.h>
+#include <linux/stop_machine.h>
 #include <linux/atomic.h>
 #include <linux/err.h>
 #include <linux/kthread.h>
@@ -607,34 +608,131 @@ int wind_va_to_pa(unsigned long va, phys_addr_t *pa_out)
 	*pa_out = pa;
 	return 0;
 }
-int wind_patch_kernel_text(unsigned long va, const void *buf, size_t len)
+/*
+ * 内核 text 补丁的串行化。
+ *
+ * 一条 16 字节绝对跳转如果正被别的核取指时“写了一半”，会执行到半新半旧的
+ * 指令流 → 取指异常 / 随机崩核。所以写入必须在所有核都停下来的窗口里做。
+ *
+ * 但 stop_machine 的回调里不能分配内存：wind_map_phys() 走 get_vm_area +
+ * ioremap_page_range，会睡眠。因此把“建立可写别名 + 查页表”放在外面，
+ * stop_machine 里只做 memcpy + flush。
+ */
+#define WIND_PATCH_MAX_PAGES 4
+struct wind_patch_page {
+	struct wind_phys_map map;
+	phys_addr_t pa;
+	const u8 *src;
+	size_t off;
+	size_t chunk;
+};
+struct wind_patch_ctx {
+	struct wind_patch_page pg[WIND_PATCH_MAX_PAGES];
+	int npages;
+};
+
+static int wind_patch_prepare(unsigned long va, const void *buf, size_t len,
+			      struct wind_patch_ctx *c)
 {
-	unsigned long off = va & ~PAGE_MASK;
-	const u8 *src = (const u8 *)buf;
-	if (!buf || !len)
-		return -EINVAL;
+	const u8 *src = buf;
+
+	memset(c, 0, sizeof(*c));
 	while (len) {
-		struct wind_phys_map m;
-		phys_addr_t pa;
-		unsigned long page_va = va & PAGE_MASK;
+		unsigned long off = va & ~PAGE_MASK;
 		size_t chunk = min((size_t)len, (size_t)(PAGE_SIZE - off));
-		if (wind_va_to_pa(page_va, &pa))
+		phys_addr_t pa;
+		struct wind_phys_map m;
+		int n = c->npages;
+
+		if (n >= WIND_PATCH_MAX_PAGES)
+			return -E2BIG;
+		if (wind_va_to_pa(va & PAGE_MASK, &pa))
 			return -EFAULT;
 		m = wind_map_phys(pa, PAGE_SIZE);
-		if (!m.addr) {
-			pr_err("wind: patch map pa=%pa failed va=%lx\n",
-			       &pa, va);
+		if (!m.addr)
 			return -ENOMEM;
-		}
-		memcpy((u8 *)m.addr + off, src, chunk);
-		wind_unmap_phys(&m);
-		wind_flush_kernel_code((void *)page_va, PAGE_SIZE);
-		off = 0;
+		c->pg[n].map = m;
+		c->pg[n].pa = pa;
+		c->pg[n].src = src;
+		c->pg[n].off = off;
+		c->pg[n].chunk = chunk;
+		c->npages = n + 1;
 		va += chunk;
 		src += chunk;
 		len -= chunk;
 	}
 	return 0;
+}
+
+static void wind_patch_release(struct wind_patch_ctx *c)
+{
+	int i;
+
+	for (i = 0; i < c->npages; i++)
+		wind_unmap_phys(&c->pg[i].map);
+	c->npages = 0;
+}
+
+static int wind_patch_apply(void *data)
+{
+	struct wind_patch_ctx *c = data;
+	int i;
+
+	for (i = 0; i < c->npages; i++) {
+		memcpy((u8 *)c->pg[i].map.addr + c->pg[i].off,
+		       c->pg[i].src, c->pg[i].chunk);
+		/* ic ialluis 全局失效；dc cvau 用哪个别名都指向同一物理行 */
+		wind_flush_kernel_code((void *)c->pg[i].map.addr, PAGE_SIZE);
+	}
+	return 0;
+}
+
+/*
+ * stop_machine 在 GKI 里通常没有导出，直接调用会让模块加载时报
+ * "Unknown symbol stop_machine"。所以运行时解析（kallsyms / kprobe 兜底），
+ * 解析不到就退化成非串行写并告警 —— 至少不会让模块加载不了。
+ */
+typedef int (*wind_stop_machine_fn)(int (*fn)(void *), void *data,
+				    const struct cpumask *cpus);
+static wind_stop_machine_fn g_wind_stop_machine;
+
+static wind_stop_machine_fn wind_stop_machine_get(void)
+{
+	wind_stop_machine_fn fn = READ_ONCE(g_wind_stop_machine);
+
+	if (fn)
+		return fn;
+	fn = (wind_stop_machine_fn)wind_kallsyms_lookup_name("stop_machine");
+	WRITE_ONCE(g_wind_stop_machine, fn);
+	return fn;
+}
+
+int wind_patch_kernel_text(unsigned long va, const void *buf, size_t len)
+{
+	struct wind_patch_ctx c;
+	wind_stop_machine_fn sm;
+	int ret;
+
+	if (!buf || !len)
+		return -EINVAL;
+	ret = wind_patch_prepare(va, buf, len, &c);
+	if (ret) {
+		/* 中途失败要把已经建立的别名撤掉，否则泄漏 vmap */
+		wind_patch_release(&c);
+		return ret;
+	}
+	/* 所有核停在同一个同步点后再写，跨 5.4~6.18 都是 3 参数签名 */
+	sm = wind_stop_machine_get();
+	if (sm) {
+		ret = sm(wind_patch_apply, &c, NULL);
+	} else {
+		pr_warn_once("wind: 解析不到 stop_machine, text 补丁退化为非串行写\n");
+		ret = wind_patch_apply(&c);
+	}
+	wind_patch_release(&c);
+	if (ret)
+		pr_err("wind: patch stop_machine 失败 %d va=%lx\n", ret, va);
+	return ret;
 }
 pteval_t wind_shadow_pte_get(struct mm_struct *mm, unsigned long va, int *err)
 {

@@ -395,4 +395,11 @@ void wind_sym_exit(void)
 	g_misc_deregister = NULL;
 	g_kthread_use_mm = NULL;
 	g_kthread_unuse_mm = NULL;
-}
+	/*
+	 * 漏了这一个：卸载过程中 modhide/el0t 等还会用 wind_kallsyms_lookup_name()，
+	 * 其它指针都清了、它不清，会让“卸载中还能解析符号”的假象盖住问题。
+	 * 注意：wind_sym_exit() 必须是 driver_unload() 的最后一步（现在就是），
+	 * 否则 modhide_restore() 拿不到 modules 链表头。
+	 */
+	g_kallsyms_lookup_name = NULL;
+	}

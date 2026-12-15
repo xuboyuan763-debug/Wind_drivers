@@ -131,7 +131,18 @@ void emo_vm_exit(void)
 {
 	emo_batch_fn = NULL;
 	if (emo_img_mem) {
-		vfree(emo_img_mem);
+		/*
+		 * module_alloc() 的配对释放是 module_memfree()，不是 vfree()。
+		 * 两者在 arm64 上最终都落到同一个 vmalloc 区，功能等价，但配对错了
+		 * 以后换架构/换内核会直接炸；这里按分配接口改正。
+		 */
+		void (*mod_free)(void *) =
+			(void (*)(void *))wind_kallsyms_lookup_name("module_memfree");
+
+		if (mod_free)
+			mod_free(emo_img_mem);
+		else
+			vfree(emo_img_mem);
 		emo_img_mem = NULL;
 	}
 }

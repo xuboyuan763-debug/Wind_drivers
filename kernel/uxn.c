@@ -39,6 +39,23 @@ static struct uxn_page *uxn_find(unsigned long va_page)
 	return NULL;
 }
 
+/*
+ * 按 (va, pid) 找槽：槽位原来是“全局 VA”索引，两个进程命中同一个 VA
+ * 会共用同一槽，互相把对方的 PTE 改掉。ARM/DISARM/QUERY 都必须按 pid 区分。
+ */
+static struct uxn_page *uxn_find_pid(unsigned long va_page, __s32 pid)
+{
+	int i;
+
+	for (i = 0; i < UXN_MAX_PAGES; i++) {
+		struct uxn_page *pg = &g_uxn_pages[i];
+
+		if (pg->va == va_page && va_page && pg->pid == pid)
+			return pg;
+	}
+	return NULL;
+}
+
 static struct uxn_page *uxn_free(void)
 {
 	int i;
@@ -95,6 +112,9 @@ void uxn_module_exit(void)
 		pg = g_uxn_pages[i];
 		spin_unlock_bh(&g_uxn_lock);
 		if (!pg.va || !pg.active || !pg.orig_pte)
+			continue;
+		/* 槽里的 pid 现在一定是正数；留着这条兜底，避免 0 再落到 current->mm */
+		if (pg.pid <= 0)
 			continue;
 
 		mm = uxn_mm_of(pg.pid);
@@ -163,6 +183,7 @@ long uxn_control(void __user *arg)
 	struct uxn_request req;
 	struct uxn_page *pg;
 	struct mm_struct *mm;
+	pid_t opid;
 	unsigned long va_page;
 	u64 pte = 0;
 	int err = 0, ret = 0;
@@ -178,7 +199,16 @@ long uxn_control(void __user *arg)
 
 	va_page = (unsigned long)req.addr & ~0xfffUL;
 
-	mm = uxn_mm_of(req.pid);
+	/*
+	 * req.pid <= 0 表示“调用者自己”。这里立刻归一成具体 tgid 再往下用：
+	 * 否则槽里存的是 0，等目标/客户端退出、或在 rmmod 的上下文里回收时，
+	 * uxn_mm_of(0) 会取到 current->mm —— 也就是把 PTE 还原到无关进程头上。
+	 */
+	opid = req.pid > 0 ? (pid_t)req.pid : task_tgid_vnr(current);
+	if (opid <= 0)
+		return -ESRCH;
+
+	mm = uxn_mm_of((__s32)opid);
 	if (!mm)
 		return -ESRCH;
 	if (!wind_is_user_va(mm, (unsigned long)req.addr)) {
@@ -189,7 +219,7 @@ long uxn_control(void __user *arg)
 	switch (req.action) {
 	case UXN_ACTION_ARM:
 		spin_lock_bh(&g_uxn_lock);
-		pg = uxn_find(va_page);
+		pg = uxn_find_pid(va_page, (__s32)opid);
 		if (!pg) {
 			pg = uxn_free();
 			if (pg) {
@@ -212,7 +242,7 @@ long uxn_control(void __user *arg)
 		spin_lock_bh(&g_uxn_lock);
 		if (!(pte & UXN_MARK))
 			pg->orig_pte = pte & ~UXN_BIT;
-		pg->pid = req.pid;
+		pg->pid = (__s32)opid;
 		pg->active = 1;
 		spin_unlock_bh(&g_uxn_lock);
 
@@ -229,7 +259,7 @@ long uxn_control(void __user *arg)
 
 	case UXN_ACTION_DISARM:
 		spin_lock_bh(&g_uxn_lock);
-		pg = uxn_find(va_page);
+		pg = uxn_find_pid(va_page, (__s32)opid);
 		spin_unlock_bh(&g_uxn_lock);
 		if (!pg) {
 			ret = -ENOENT;
@@ -249,7 +279,7 @@ long uxn_control(void __user *arg)
 
 	case UXN_ACTION_QUERY:
 		spin_lock_bh(&g_uxn_lock);
-		pg = uxn_find(va_page);
+		pg = uxn_find_pid(va_page, (__s32)opid);
 		if (pg) {
 			req.state = pg->active ? 1 : 0;
 			req.orig_pte = pg->orig_pte;
