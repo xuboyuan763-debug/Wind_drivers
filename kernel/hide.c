@@ -7,6 +7,8 @@
 #include <linux/string.h>
 #include <linux/slab.h>
 #include <linux/limits.h>
+#include <linux/pid.h>
+#include <linux/sched/task.h>
 #include <asm/ptrace.h>
 #include "process.h"
 #include "compat.h"
@@ -302,6 +304,45 @@ int hide_process(pid_t pid)
 	pr_info("[wind-hide] hide_process(pid=%d) 探针 ret=%d 已登记=%d\n", pid, ret, hidden_pid_count);
 	return ret;
 }
+/*
+ * 回收已退出进程的隐藏登记。
+ * hidden_pids[] 存的是数字 pid，name_is_hidden() 也按数字匹配 ——
+ * pid 一旦被复用，就会把新进程（包括客户端自己）的 /proc/<pid> 一起抹掉；
+ * 而且 64 个槽满了之后 hide_process() 恒返回 -ENOSPC，隐藏静默失效。
+ */
+int wind_hide_reap(void)
+{
+	int i = 0, j = 0, n = 0;
+
+	while (i < hidden_pid_count) {
+		pid_t p = hidden_pids[i];
+		struct pid *pid = find_get_pid(p);
+		bool alive = false;
+
+		if (pid) {
+			struct task_struct *t = get_pid_task(pid, PIDTYPE_PID);
+
+			if (t) {
+				alive = pid_alive(t);
+				put_task_struct(t);
+			}
+			put_pid(pid);
+		}
+		if (alive)
+			hidden_pids[j++] = p;
+		else
+			n++;
+		i++;
+	}
+	for (; j < hidden_pid_count; j++)
+		hidden_pids[j] = 0;
+	hidden_pid_count = j;
+	if (n)
+		pr_info("[wind-hide] 回收 %d 个已退出进程的隐藏登记 (剩 %d)\n",
+			n, j);
+	return n;
+}
+
 int unhide_all(void)
 {
 	while (hide_gd_n > 0) {

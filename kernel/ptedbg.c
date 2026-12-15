@@ -234,6 +234,27 @@ int wind_pt_del(pid_t tgid, u64 va)
 	return r;
 }
 
+/*
+ * 目标进程退出后回收它名下全部 DPT 槽位：
+ * 逐槽 wind_pt_del() 会还原 PTE、unpin ioremap、mmput、wind_put_task。
+ * 不回收的话：8 个槽只进不出（第 9 次 OP_PT_ADD 恒 -ENOSPC），
+ * 而且每个槽都长期钉住一份 mmget + 任务引用。
+ */
+int wind_pt_release_tgid(pid_t tgid)
+{
+	int i, n = 0;
+
+	if (tgid <= 0)
+		return 0;
+	for (i = 0; i < WIND_PT_MAX; i++) {
+		if (g_pt[i].st.used && g_pt[i].st.tgid == tgid) {
+			if (wind_pt_del(tgid, g_pt[i].st.va) == 0)
+				n++;
+		}
+	}
+	return n;
+}
+
 void wind_pt_clear(void)
 {
 	int i;

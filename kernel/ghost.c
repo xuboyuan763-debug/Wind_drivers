@@ -175,3 +175,21 @@ int wind_ghost_destroy(pid_t tgid)
 	mutex_unlock(&g_ghost_lock);
 	return r;
 }
+
+/*
+ * 卸载/目标退出时清掉全部 ghost 区：
+ * 每个槽都持有 mmget + get_task_struct + 目标进程里那块 PFN 映射 VMA，
+ * 不回收就会一直挂在内存里（而且目标进程已经死了，VMA 也没人撤）。
+ */
+int wind_ghost_exit_all(void)
+{
+	int i, n = 0;
+
+	for (i = 0; i < WIND_GHOST_MAX; i++) {
+		if (g_ghost[i].used) {
+			if (wind_ghost_destroy((pid_t)g_ghost[i].tgid) == 0)
+				n++;
+		}
+	}
+	return n;
+}

@@ -110,6 +110,44 @@ void uxn_module_exit(void)
 	g_uxn_inited = false;
 }
 
+/*
+ * 目标进程退出后回收它名下的 UXN 槽位：
+ *   - 目标还活着就先把 PTE 还原（把 UXN_BIT/MARK 清回 orig_pte）；
+ *   - 目标已经没了就只清槽（mm 已随进程销毁，PTE 无需再动）。
+ * 不回收的话：16 个槽只进不出，第 17 次 OP_UXN 恒 -ENOSPC；而且槽里存的是
+ * 数字 pid，pid 复用后会把别人的页 PTE 改掉。
+ */
+int uxn_release_pid(pid_t pid)
+{
+	int i, n = 0;
+
+	if (pid <= 0)
+		return 0;
+	for (i = 0; i < UXN_MAX_PAGES; i++) {
+		struct uxn_page pg;
+		struct mm_struct *mm;
+
+		spin_lock_bh(&g_uxn_lock);
+		pg = g_uxn_pages[i];
+		if (pg.va && pg.active && (pid_t)pg.pid == pid)
+			memset(&g_uxn_pages[i], 0, sizeof(g_uxn_pages[i]));
+		else
+			pg.va = 0;
+		spin_unlock_bh(&g_uxn_lock);
+		if (!pg.va)
+			continue;
+		n++;
+		if (!pg.orig_pte)
+			continue;
+		mm = uxn_mm_of((__s32)pid);
+		if (!mm)
+			continue;
+		wind_pte_write_cached(mm, pg.va, UXN_BIT | UXN_MARK, pg.orig_pte);
+		mmput(mm);
+	}
+	return n;
+}
+
 int uxn_page_armed(unsigned long va)
 {
 	struct uxn_page *pg;

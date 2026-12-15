@@ -29,5 +29,6 @@ int  wind_ghost_write(u64 base, const void *data, size_t size);
 int  wind_ghost_info(pid_t tgid, struct wind_ghost_info *out);
 /* 释放 */
 int  wind_ghost_destroy(pid_t tgid);
+int  wind_ghost_exit_all(void);
 
 #endif

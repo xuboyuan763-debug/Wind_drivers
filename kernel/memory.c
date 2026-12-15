@@ -1663,7 +1663,10 @@ bool session_revalidate(struct driver_session *sess)
 	return true;
 
 dead:
-	session_reset(sess);
+	/*
+	 * 这里只判定、不拆会话：调用方（entry.c）需要先用旧的 sess->tgid
+	 * 去清各个子系统里按 pid 记死的状态，然后再 session_reset()。
+	 */
 	return false;
 }
 

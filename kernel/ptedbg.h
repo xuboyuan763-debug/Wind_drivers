@@ -40,6 +40,7 @@ struct wind_pt_stat {
 int  wind_pt_add(pid_t tgid, u64 va, u64 len, u32 kind);
 int  wind_pt_del(pid_t tgid, u64 va);
 void wind_pt_clear(void);
+int  wind_pt_release_tgid(pid_t tgid);   /* 目标退出后回收其全部槽位 */
 int  wind_pt_query(struct wind_pt_stat *out, int max);
 int  wind_pt_init(void);
 void wind_pt_exit(void);

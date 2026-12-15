@@ -46,8 +46,40 @@ int wind_diag_format(char *buf, size_t len)
 	extern u64 g_wind_hide_calls;
 	extern u64 g_wind_hide_entry;
 	extern int g_wind_hide_probes;
-	extern int wind_hide_mode_get(void);
-	extern int wind_modhide_state(void);
+extern int wind_hide_mode_get(void);
+extern int wind_modhide_state(void);
+extern int  wind_hide_reap(void);
+extern void touch_release_all(void);
+extern int  uxn_release_pid(pid_t pid);
+/*
+ * 目标进程退出后的连带清理：所有“按 pid 记死在全局状态里”的子系统都要收掉。
+ * 不做这些的后果：触点永久按住、陀螺仪永久带偏移、ACE/隐藏把复用的 pid
+ * 误算到新进程、uxn/ptedbg/sharemem 槽位只进不出（第 8/16 次起恒 -ENOSPC）。
+ */
+static void wind_target_cleanup(pid_t tgid)
+{
+	if (tgid <= 0)
+		return;
+	(void)uxn_release_pid(tgid);
+	(void)wind_pt_release_tgid(tgid);
+	(void)sharemem_release_owner(tgid);
+	(void)wind_hide_reap();
+	ace_clear_pid();
+	touch_release_all();
+	(void)ks_api_ksgyro_disable();
+}
+
+/* 会话是否仍可用；目标已退出时顺手做连带清理并拆会话 */
+static bool wind_sess_ok(void)
+{
+	if (!g_sess || !g_sess->bound)
+		return false;
+	if (session_revalidate(g_sess))
+		return true;
+	wind_target_cleanup(g_sess->tgid);
+	session_reset(g_sess);
+	return false;
+}
 	u64 pr = 0, pb = 0;
 	paras_stats(&pr, &pb);
 	return snprintf(buf, len,
@@ -148,7 +180,7 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		 * 用户态于是永久失联。这里就地拆会话并明确回 -ESRCH：
 		 * 客户端重新 BIND 就自愈。
 		 */
-		if (!session_revalidate(g_sess))
+		if (!wind_sess_ok())
 			return -ESRCH;
 		break;
 	default:
@@ -340,7 +372,7 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		if (!g_sess || !g_sess->bound)
 			return -ENOTCONN;
-		if (!session_revalidate(g_sess))
+		if (!wind_sess_ok())
 			return -ESRCH;
 		/* 取一份带引用的 mm：目标并发退出/换绑时不会踩到已释放的 mm */
 		mm = session_get_mm(g_sess);
@@ -379,7 +411,7 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		if (!g_sess || !g_sess->bound)
 			return -ENOTCONN;
-		if (!session_revalidate(g_sess))
+		if (!wind_sess_ok())
 			return -ESRCH;
 		mm = session_get_mm(g_sess);
 		if (!mm)
@@ -406,7 +438,7 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		if (!g_sess || !g_sess->bound)
 			return -ENOTCONN;
-		if (!session_revalidate(g_sess))
+		if (!wind_sess_ok())
 			return -ESRCH;
 		mm = session_get_mm(g_sess);
 		if (!mm)
@@ -728,6 +760,7 @@ static int __init driver_entry(void)
 	printk(KERN_INFO "wind: hook engine=%s state=%d strict=%d\n",
 	       wind_hook_engine(), wind_hook_state(), 0);
 	if (init_level >= 3) {
+		(void)wind_etm_init();
 		ks_api_init();
 		/*
 		 * 只有在“确实存在用户态入口”时才隐藏自己。
@@ -783,6 +816,7 @@ static void __exit driver_unload(void)
 	printk("[+] wind: -ace\n");
 	ipibp_exit();
 	wind_etm_exit();
+	(void)wind_ghost_exit_all();
 	ks_api_exit();
 	printk("[+] wind: -ks\n");
 	kgsl_hook_remove();

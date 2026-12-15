@@ -863,7 +863,7 @@ jobs:
           ./scripts/config --enable  CONFIG_LTO_CLANG_THIN
           ./scripts/config --enable  CONFIG_LTO_CLANG_FULL
           ./scripts/config --enable  CONFIG_CFI_CLANG
-          if [ -n "$AOSP_CLANG_BIN" ]; then
+          if [ -n "${AOSP_CLANG_BIN:-}" ]; then
             export PATH="$AOSP_CLANG_BIN:$PATH"
             CCP="LLVM=1 LLVM_IAS=1"
           else
@@ -1023,6 +1023,13 @@ jobs:
             echo "  $KM : CFI符号=$SYMS  .kcfi_traps=$TRAPS"
             if [ "${SYMS:-0}" -eq 0 ] && [ "${TRAPS:-0}" -eq 0 ]; then
               echo "::error::$KM 没有 CFI 元数据（无 __cfi_/__kcfi_ 符号，也无 .kcfi_traps）"
+              exit 1
+            fi
+            # mod->init / mod->exit 由内核按符号名找：GKI 用 __cfi_jt_init_module
+            # 这类数据槽，非 CFI 树用 init_module/cleanup_module。两个都缺就说明
+            # 模块加载了也不会执行 init（或 rmmod 不会执行 exit）。
+            if ! readelf -sW "$KM" | grep -Eq 'init_module|cleanup_module'; then
+              echo "::error::$KM 里既没有 init_module/cleanup_module，也没有 __cfi_jt_* 槽位"
               exit 1
             fi
           done
