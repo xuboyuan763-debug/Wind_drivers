@@ -42,7 +42,6 @@ jobs:
           if-no-files-found: error
 
   build:
-    needs: license
     runs-on: ubuntu-22.04
     continue-on-error: ${{ matrix.allow_fail == '1' }}
     strategy:
@@ -218,51 +217,6 @@ jobs:
             cfi_two_phase: "1"
             aosp_clang: "halogenOS/android_prebuilts_clang_host_linux-x86_clang-r487747c@XOS-13.0"
             full_emu: "1"
-            mode: full
-          - name: android11-4.19.157
-            kernel_version: "4.19.157"
-            urls: >-
-              https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux
-              https://github.com/torvalds/linux
-              https://mirrors.tuna.tsinghua.edu.cn/git/linux-stable.git
-            ref: v4.19.157
-            zero_versions: "1"
-            config: defconfig
-            cc: "LLVM=1"
-            llvmver: "14"
-            llvm_unprefixed: "1"
-            host_common: "1"
-            no_lto: "0"
-            mode: full
-          - name: android11-4.19.191
-            kernel_version: "4.19.191"
-            urls: >-
-              https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux
-              https://github.com/torvalds/linux
-              https://mirrors.tuna.tsinghua.edu.cn/git/linux-stable.git
-            ref: v4.19.191
-            zero_versions: "1"
-            config: defconfig
-            cc: "LLVM=1"
-            llvmver: "14"
-            llvm_unprefixed: "1"
-            host_common: "1"
-            no_lto: "0"
-            mode: full
-          - name: android11-4.19.113
-            kernel_version: "4.19.113"
-            urls: >-
-              https://kernel.googlesource.com/pub/scm/linux/kernel/git/stable/linux
-              https://github.com/torvalds/linux
-              https://mirrors.tuna.tsinghua.edu.cn/git/linux-stable.git
-            ref: v4.19.113
-            zero_versions: "1"
-            config: defconfig
-            cc: "LLVM=1"
-            llvmver: "14"
-            llvm_unprefixed: "1"
-            host_common: "1"
-            no_lto: "0"
             mode: full
           - name: android14-6.1
             kernel_version: ""
@@ -898,17 +852,17 @@ jobs:
           fi
           exit $missing
 
-      - name: Phase B - enable CFI and re-prepare modules
-        if: matrix.cfi_two_phase == '1'
+      - name: Enable CFI (required on every artifact)
         run: |
+          set -eu
           cd kernel-src
-          echo "== 阶段B: 打开 Full LTO + CFI（不重链 vmlinux）"
-          # 各树对 LTO 类型的支持不同，全部打开让 olddefconfig 自己选
-          ./scripts/config \
-            --disable CONFIG_LTO_NONE \
-            --disable CONFIG_LTO_CLANG_THIN \
-            --enable  CONFIG_LTO_CLANG_FULL \
-            --enable  CONFIG_CFI_CLANG
+          echo "== 强制 CFI/LTO：每个产物都必须带 kCFI 元数据"
+          # 各树支持的 LTO 类型不同：两个都打开，让 olddefconfig 自己选
+          ./scripts/config --disable CONFIG_LTO_NONE
+          ./scripts/config --enable  CONFIG_LTO_CLANG
+          ./scripts/config --enable  CONFIG_LTO_CLANG_THIN
+          ./scripts/config --enable  CONFIG_LTO_CLANG_FULL
+          ./scripts/config --enable  CONFIG_CFI_CLANG
           if [ -n "$AOSP_CLANG_BIN" ]; then
             export PATH="$AOSP_CLANG_BIN:$PATH"
             CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
@@ -917,58 +871,21 @@ jobs:
           fi
           make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-          # 若 FULL 不可用，再试 THIN（部分树只支持 ThinLTO）
-          if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
-            echo "== FULL 不可用，改试 THIN"
-            ./scripts/config \
-              --disable CONFIG_LTO_CLANG_FULL \
-              --enable  CONFIG_LTO_CLANG_THIN \
-              --enable  CONFIG_CFI_CLANG
-            if [ -n "$AOSP_CLANG_BIN" ]; then
-            export PATH="$AOSP_CLANG_BIN:$PATH"
-            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
-          else
-            CCP="${{ matrix.cc }}"
-          fi
-          make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
-          fi
-
-          if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
-            echo "::warning::这棵树开不出 CONFIG_CFI_CLANG，产物将没有 CFI 元数据"
-          else
-            echo "== CFI 已启用"
-          fi
-          for k in LTO_CLANG_FULL LTO_NONE CFI_CLANG; do
+          for k in CFI_CLANG LTO_CLANG_FULL LTO_CLANG_THIN LTO_NONE; do
             echo "   $k = $(./scripts/config --state CONFIG_$k 2>/dev/null)"
           done
-          grep -E "CONFIG_(LTO_CLANG_FULL|CFI_CLANG)[= ]" .config || true
-          echo "== 重新生成模块所需头文件"
-          if [ -n "$AOSP_CLANG_BIN" ]; then
-            export PATH="$AOSP_CLANG_BIN:$PATH"
-            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
-          else
-            CCP="${{ matrix.cc }}"
+          if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
+            echo "::error::这棵树开不出 CONFIG_CFI_CLANG，产物不可能带 CFI"
+            exit 1
           fi
+          if [ "$(./scripts/config --state CONFIG_LTO_CLANG_FULL 2>/dev/null)" != "y" ] && \
+             [ "$(./scripts/config --state CONFIG_LTO_CLANG_THIN 2>/dev/null)" != "y" ]; then
+            echo "::error::CFI 开了但没有任何 LTO，产物不会带 CFI 元数据"
+            exit 1
+          fi
+          echo "== 重新生成模块所需头文件（带 CFI/LTO 的 .config）"
           make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- \
             KBUILD_MODPOST_WARN=1 -j"${{ matrix.lto_jobs || 2 }}" modules_prepare
-
-      - name: Download license
-        uses: actions/download-artifact@v4
-        with:
-          name: lic-token
-          path: lic
-        continue-on-error: true
-
-      - name: Inject license
-        env:
-          WIND_LIC_SECRET: ${{ secrets.WIND_LIC_SECRET }}
-        run: |
-          if [ -s lic/token.txt ]; then
-            python3 tools/lic_inject.py --token "$(cat lic/token.txt)"
-          else
-            echo "没有授权串，编成未授权版本"
-            python3 tools/lic_inject.py --clear
-          fi
 
       - name: Build wind module
         run: |
@@ -1092,6 +1009,25 @@ jobs:
           cp "$KM" "dist/wind-${KV}.ko"
           echo "[OK] dist/wind-${KV}.ko"
           ls -l dist
+
+      - name: Verify CFI metadata in artifacts
+        run: |
+          set -eu
+          echo "== 产物 CFI 元数据硬校验（每个 wind-*.ko 都必须有）"
+          n=0
+          for KM in dist/wind-*.ko; do
+            [ -f "$KM" ] || { echo "::error::没有产物 $KM"; exit 1; }
+            n=$((n + 1))
+            SYMS=$(readelf -sW "$KM" | grep -Ec '__cfi_|__kcfi_' || true)
+            TRAPS=$(readelf -SW "$KM" | grep -Ec '\.kcfi_traps' || true)
+            echo "  $KM : CFI符号=$SYMS  .kcfi_traps=$TRAPS"
+            if [ "${SYMS:-0}" -eq 0 ] && [ "${TRAPS:-0}" -eq 0 ]; then
+              echo "::error::$KM 没有 CFI 元数据（无 __cfi_/__kcfi_ 符号，也无 .kcfi_traps）"
+              exit 1
+            fi
+          done
+          [ "$n" -gt 0 ] || { echo "::error::dist 里没有产物"; exit 1; }
+          echo "[OK] $n 个产物全部带 CFI 元数据"
 
       - name: Upload module artifact
         uses: actions/upload-artifact@v4

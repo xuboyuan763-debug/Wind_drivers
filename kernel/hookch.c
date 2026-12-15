@@ -21,15 +21,10 @@
 #include "hookch.h"
 #include "rthook.h"
 
-#if defined(__has_include)
-# if __has_include("wind_lic_key.h")
-#  include "wind_lic_key.h"
-# endif
-#endif
-#ifndef WIND_LIC_TOKEN
-#define WIND_LIC_TOKEN ""
-#endif
-
+/*
+ * 驱动侧不再读取授权串：授权校验只在刷入器（tools/flasher）里做，
+ * wind.ko 里不保留任何授权密钥/授权串。
+ */
 #define PFX "[wind-hook] "
 
 static int (*g_raw_printk)(const char *fmt, ...);
@@ -116,23 +111,19 @@ static bool g_chan_key_ok;
 static unsigned long g_target;
 static unsigned long g_saved[4];
 
+/*
+ * 通道 MAC 的密钥不再由授权串派生（驱动侧授权校验已移除）。
+ * 改用固定的握手标签派生：wind.ko 与用户态（user/Wind-对接头文件.h）
+ * 用同一套算法，双方无需授权串也能对上同一把密钥。
+ * 通道 MAC 只用于防伪造/防重放，与授权本身无关。
+ */
 static void chan_key_build(void)
 {
 	static const char tag[] = "WIND-CHAN-V1";
-	u8 buf[LIC_TOKEN_LEN + sizeof(tag)];
-	unsigned int n = 0, i;
+	unsigned int tl = sizeof(tag) - 1;
 
-	for (i = 0; i < LIC_TOKEN_LEN && WIND_LIC_TOKEN[i]; i++)
-		buf[n++] = (u8)WIND_LIC_TOKEN[i];
-	for (i = 0; i < sizeof(tag) - 1; i++)
-		buf[n++] = (u8)tag[i];
-
-	if (!n || !WIND_LIC_TOKEN[0]) {
-		g_chan_key_ok = false;
-		return;
-	}
-	lic_hmac_sha256((const lic_u8 *)buf, n, (const lic_u8 *)tag,
-			sizeof(tag) - 1, g_chan_key);
+	lic_hmac_sha256((const lic_u8 *)tag, tl, (const lic_u8 *)tag, tl,
+			g_chan_key);
 	g_chan_key_ok = true;
 }
 

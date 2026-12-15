@@ -113,80 +113,8 @@ void lic_hmac_sha256(const lic_u8 *key, unsigned int key_len,
 	hmac_sha256(key, key_len, msg, msg_len, out);
 }
 
-void lic_mac(const lic_u8 *payload, const lic_u8 *secret, unsigned int key_len,
-	     lic_u8 *out)
-{
-	lic_u8 full[32];
-	hmac_sha256(secret, key_len, payload, LIC_PAYLOAD_LEN, full);
-	{
-		unsigned int i;
-		for (i = 0; i < LIC_MAC_LEN; i++) out[i] = full[i];
-	}
-}
-
-static int b64u_decode36(const char *s, lic_u8 *out)
-{
-	static const char tbl[] =
-		"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-	lic_u32 acc = 0;
-	int bits = 0, oi = 0, i;
-	for (i = 0; i < 48; i++) {
-		int v = -1, j;
-		for (j = 0; j < 64; j++) if (tbl[j] == s[i]) { v = j; break; }
-		if (v < 0) return -1;
-		acc = (acc << 6) | (lic_u32)v;
-		bits += 6;
-		if (bits >= 8) {
-			bits -= 8;
-			if (oi >= 36) return -1;
-			out[oi++] = (lic_u8)((acc >> bits) & 0xff);
-		}
-	}
-	return (oi == 36) ? 0 : -1;
-}
-
-static lic_u32 be32(const lic_u8 *p)
-{
-	return ((lic_u32)p[0] << 24) | ((lic_u32)p[1] << 16) |
-	       ((lic_u32)p[2] << 8) | (lic_u32)p[3];
-}
-
-int lic_verify(const char *tok, unsigned long long now,
-	       const lic_u8 *secret, unsigned int key_len,
-	       struct lic_info *out)
-{
-	lic_u8 raw[36], want[LIC_MAC_LEN];
-	int i;
-	if (!tok || !secret) return LIC_ERR_FORMAT;
-	if (tok[0] != 'W' || tok[1] != 'D' || tok[2] != '1' || tok[3] != '-')
-		return LIC_ERR_FORMAT;
-	for (i = 4; i < LIC_TOKEN_LEN; i++)
-		if (tok[i] == '\0') return LIC_ERR_FORMAT;
-	if (tok[LIC_TOKEN_LEN] != '\0') return LIC_ERR_FORMAT;
-	if (b64u_decode36(tok + 4, raw)) return LIC_ERR_FORMAT;
-	if (raw[0] != 'W' || raw[1] != '1' || raw[2] != 1) return LIC_ERR_FORMAT;
-	lic_mac(raw, secret, key_len, want);
-	for (i = 0; i < LIC_MAC_LEN; i++)
-		if (raw[LIC_PAYLOAD_LEN + i] != want[i]) return LIC_ERR_SIG;
-	if (out) {
-		out->ver       = raw[2];
-		out->tier      = raw[3];
-		out->key_id    = be32(raw + 4);
-		out->issue_ts  = be32(raw + 8);
-		out->expire_ts = be32(raw + 12);
-		out->hwid_hash = be32(raw + 16);
-		out->flags     = raw[20];
-	}
-	if (now < (unsigned long long)be32(raw + 8))  return LIC_ERR_EARLY;
-	if (now >= (unsigned long long)be32(raw + 12)) return LIC_ERR_EXPIRED;
-	return LIC_ERR_NONE;
-}
-
-int lic_remaining_days(const struct lic_info *li, unsigned long long now)
-{
-	long long left;
-	if (!li) return 0;
-	if (now >= (unsigned long long)li->expire_ts) return 0;
-	left = (long long)li->expire_ts - (long long)now;
-	return (int)((left + 86399) / 86400);
-}
+/*
+ * 驱动侧授权校验（lic_verify / 授权串解析 / 剩余天数）已整体移除：
+ * 授权校验只在刷入器（tools/flasher/jni/lic_core.c）里保留。
+ * 这里只留 HMAC-SHA256 原语，供通道 MAC 的密钥派生使用。
+ */

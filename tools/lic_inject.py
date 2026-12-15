@@ -11,8 +11,10 @@
               --api-token <后台 API token> --tier 3 --customer "张三"
 
 产物（都不入库）：
-  kernel/wind_lic_key.h            -> 驱动编译期校验
   tools/flasher/jni/lic_preset.h   -> 刷入器编译期校验（到期拒绝刷入）
+
+注意：驱动侧（wind.ko）的授权校验已移除，本工具不再生成
+kernel/wind_lic_key.h；授权校验只保留在刷入器里。
 """
 import argparse
 import binascii
@@ -27,7 +29,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-K_HDR = os.path.join(ROOT, "kernel", "wind_lic_key.h")
+# 只给刷入器写预设；wind.ko 侧已不做授权校验，不再生成驱动头文件
 F_HDR = os.path.join(ROOT, "tools", "flasher", "jni", "lic_preset.h")
 
 LIC_H_TMPL = """/* 由 tools/lic_inject.py 生成，请勿手工编辑；此文件不入库。
@@ -104,11 +106,10 @@ def write_headers(token, secret_hex, info):
                              token, secret)
     else:
         body = STUB_H % secret
-    for path in (K_HDR, F_HDR):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "w") as f:
-            f.write(body)
-        print("  ->", os.path.relpath(path, ROOT))
+    os.makedirs(os.path.dirname(F_HDR), exist_ok=True)
+    with open(F_HDR, "w") as f:
+        f.write(body)
+    print("  ->", os.path.relpath(F_HDR, ROOT))
 
 
 def http_json(url, data=None, token=None):
@@ -195,9 +196,9 @@ def main():
         return
     print("落盘：")
     write_headers(token, secret or "00" * 32, info)
-    print("\n提醒：kernel/wind_lic_key.h 与 tools/flasher/jni/lic_preset.h 不要提交到仓库。")
+    print("\n提醒：tools/flasher/jni/lic_preset.h 不要提交到仓库。")
     if not secret:
-        print("警告：没有给密钥，写入的是全 0 —— 驱动/刷入器会判定签名不符，只能用于联调。")
+        print("警告：没有给密钥，写入的是全 0 —— 刷入器会判定签名不符，只能用于联调。")
 
 
 if __name__ == "__main__":

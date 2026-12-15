@@ -823,21 +823,19 @@ private:
 	bool    chan_key_ok = false;
 	uint32_t chan_seq = 1;
 
+	/*
+	 * 驱动侧授权校验已移除：通道密钥改为固定握手标签派生，
+	 * 与 wind.ko 的 chan_key_build() 保持一致。
+	 * token 形参保留只为接口兼容，不再参与密钥计算。
+	 */
 	void set_channel_token(const char *token)
 	{
 		static const char tag[] = "WIND-CHAN-V1";
-		uint8_t buf[128];
-		int n = 0, i;
+		unsigned int tl = (unsigned int)sizeof(tag) - 1;
 
-		chan_key_ok = false;
-		if (!token || !token[0])
-			return;
-		for (i = 0; token[i] && n < (int)sizeof(buf) - (int)sizeof(tag); i++)
-			buf[n++] = (uint8_t)token[i];
-		for (i = 0; i < (int)sizeof(tag) - 1; i++)
-			buf[n++] = (uint8_t)tag[i];
-		lic_hmac_sha256(buf, (unsigned int)n, (const uint8_t *)tag,
-				(unsigned int)sizeof(tag) - 1, chan_key);
+		(void)token;
+		lic_hmac_sha256((const uint8_t *)tag, tl,
+				(const uint8_t *)tag, tl, chan_key);
 		chan_key_ok = true;
 	}
 
