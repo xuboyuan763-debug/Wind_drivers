@@ -479,31 +479,25 @@ int wind_payload_extract(const char *dest)
 	chacha20_xor(plain, plainlen, key, hit->nonce);
 	memset(key, 0, sizeof(key));
 
-	if (plainlen < 64 || memcmp(plain, "\177ELF", 4) != 0) {
-		unsigned int a = plainlen > 0 ? plain[0] : 0;
-		unsigned int b = plainlen > 1 ? plain[1] : 0;
-		unsigned int c = plainlen > 2 ? plain[2] : 0;
-		unsigned int d = plainlen > 3 ? plain[3] : 0;
-
-		printf("\033[31m[+]\033[0m 解出来不是 ELF: 头 %02x %02x %02x %02x, %zu 字节\n",
-		       a, b, c, d, plainlen);
-		memset(plain, 0, plainlen);
-		free(plain);
-		return WPE_BAD_SIZE;
-	}
-	{
-		unsigned int mach = (unsigned int)plain[18] | ((unsigned int)plain[19] << 8);
-
-		if (mach != 0xb7)
-			printf("\033[33m[+]\033[0m e_machine=0x%x, 期望 0xb7 (AArch64)\n", mach);
-	}
-
-	/* gzip 压缩过的载荷：先落盘成 .gz，用 toybox gzip 解开，再读回内存改 vermagic */
+	/* 载荷在 mkpayload.py 里是「先 gzip 再 ChaCha20」，所以解完密得到的是
+	 * gzip 流，不是 ELF。这里先落盘成 .gz，用 toybox gzip 解开，再读回内存
+	 * 改 vermagic。ELF 校验必须放在解压之后，否则每条 gzip 载荷都会被拒。 */
 	if (hit->osize && hit->size != hit->osize) {
 		char gz[512];
 		char cmd[600];
 		FILE *fp;
 		long sz;
+
+		if (plainlen < 2 || plain[0] != 0x1f || plain[1] != 0x8b) {
+			unsigned int a = plainlen > 0 ? plain[0] : 0;
+			unsigned int b = plainlen > 1 ? plain[1] : 0;
+
+			printf("\033[31m[+]\033[0m 载荷不是 gzip 流: 头 %02x %02x, %zu 字节\n",
+			       a, b, plainlen);
+			memset(plain, 0, plainlen);
+			free(plain);
+			return WPE_BAD_SIZE;
+		}
 
 		snprintf(gz, sizeof(gz), "%s.gz", dest);
 		fp = fopen(gz, "wb");
@@ -547,6 +541,26 @@ int wind_payload_extract(const char *dest)
 		}
 		fclose(fp);
 		plainlen = (size_t)sz;
+	}
+
+	/* 到这里 plain 才是最终要 insmod 的 .ko，必须是 AArch64 ELF */
+	if (plainlen < 64 || memcmp(plain, "\177ELF", 4) != 0) {
+		unsigned int a = plainlen > 0 ? plain[0] : 0;
+		unsigned int b = plainlen > 1 ? plain[1] : 0;
+		unsigned int c = plainlen > 2 ? plain[2] : 0;
+		unsigned int d = plainlen > 3 ? plain[3] : 0;
+
+		printf("\033[31m[+]\033[0m 解出来不是 ELF: 头 %02x %02x %02x %02x, %zu 字节\n",
+		       a, b, c, d, plainlen);
+		memset(plain, 0, plainlen);
+		free(plain);
+		return WPE_BAD_SIZE;
+	}
+	{
+		unsigned int mach = (unsigned int)plain[18] | ((unsigned int)plain[19] << 8);
+
+		if (mach != 0xb7)
+			printf("\033[33m[+]\033[0m e_machine=0x%x, 期望 0xb7 (AArch64)\n", mach);
 	}
 
 	plain = fix_vermagic(plain, &plainlen, release);

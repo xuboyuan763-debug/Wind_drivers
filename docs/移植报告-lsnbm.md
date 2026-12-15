@@ -25,8 +25,11 @@ struct wind_chan_req {
 };
 ```
 
-**为什么这个对我们关键**：它不碰 `sys_call_table`、不挂 kprobe、不需要模块带 CFI 元数据，
+**为什么这个对我们关键**：它不碰 `sys_call_table`、不挂 kprobe、不需要在目标内核里额外找符号，
 所以彻底绕开了我们一直踩的三个坑（init 不执行 / hook 装不上 / CFI 类型校验失败）。
+
+> 注意：这不等于产物可以没有 CFI。现在 CI 要求**每个产物都带 CFI 元数据**
+> （见第九节），共享页通道只是不依赖 hook，CFI 该有还是得有。
 
 新增文件：
 - `kernel/chan_shared.h` / `kernel/chan_shared.c`
@@ -61,8 +64,10 @@ kprobe 挂在 do_page_fault / do_mem_abort / do_translation_fault
 命中后读 FAR_EL1 匹配监视区间 → 记录 PC/x0 → 临时恢复原 PTE 放行
 ```
 
-**差异（必须说明）**：参考实现用完整模拟器重放指令；这里用「恢复原 PTE + 放行」
-代替，覆盖率不如它，但在常见读写指令上行为一致，且不用引入 2.4MB 模拟器。
+**差异（必须说明）**：参考实现用完整模拟器重放指令；`ptedbg.c` 这条路径用
+「恢复原 PTE + 放行」代替，覆盖率不如它，但在常见读写指令上行为一致。
+完整模拟器另外单独移植进了 `kernel/ext/`（`arm64_decode` / `arm64_emulate` /
+`arm64_encode`），由 `WIND_FULL_EMU=1` 打开，`clonebp` 的页内重放走的就是它。
 
 接口：`wind_pt_add/del/clear/query`，状态结构 `struct wind_pt_stat`（命中数、最后 PC）。
 
@@ -117,7 +122,22 @@ struct mm_struct *wind_get_mm_by_tgid(tgid, &task);         // 带引用计数�
 
 | 参考实现 | 原因 |
 |---|---|
-| `arm64_decode/` + `arm64_emulate/`（约 2.4MB） | 体积过大，DPT 断点改用「恢复 PTE + 放行」替代 |
+| `arm64_decode/` + `arm64_emulate/`（约 2.4MB） | 已移植到 `kernel/ext/`，但默认不编：需 `WIND_FULL_EMU=1`，因为要用 FP/SIMD 与 LSE/CRC/dotprod/i8mm/BF16/SHA3 指令 |
 | `arm64_hwdbg/etmdbg/stepdbg/mtedbg` | 与我们现有 `ipibp` 功能重叠 |
 | `byte_stream/*.ko`（预编译各版本） | 用户要求源码路线，不引入第三方二进制 |
 | `network/`（DNS/IPv4 探测） | 与驱动功能无关 |
+
+## 九、构建相关（2026-12 变更）
+
+1. **ISA 抬升的写法**：模拟器的硬件模板用到 FP16（含 FMLAL）、dotprod、i8mm、BF16、
+   CRC、LSE、SHA3。内核默认 `-march=armv8-a` 不允许这些指令，所以 `WIND_FULL_EMU=1` 时：
+   - `-march=armv8.5-a` 只写合法基线；
+   - 扩展一律用 `-Xclang -target-feature` 逐项打开。
+   之前写成 `-march=armv8.5-a+crc+lse+fullfp16`，而 `fullfp16` 是 LLVM 内部的 feature
+   名字、不是 clang 的 AArch64 扩展名（对应扩展名是 `fp16`），于是 clang 12/14/17/19/21
+   全部报 `unsupported argument ... to option '-march='`，连 `sym.o` 都编不出来。
+2. **产物必须带 CFI**：CI 每条目硬开 `CONFIG_LTO_CLANG` + `CONFIG_CFI_CLANG`，
+   上传前校验 `__cfi_`/`__kcfi_` 符号与 `.kcfi_traps` 段。
+3. **4.19 条目删除**：4.19 内核没有 `CONFIG_CFI_CLANG`，无法满足上一条。
+4. **驱动侧授权校验移除**：`windlic.c` / `lic_core.c` 不再做授权校验，
+   通道密钥改由固定标签派生；授权只在刷入器里校验。

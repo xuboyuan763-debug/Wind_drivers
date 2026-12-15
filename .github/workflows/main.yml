@@ -1036,7 +1036,7 @@ jobs:
           path: dist/wind-*.ko
           if-no-files-found: error
 
-  # 把 6 个 ko 加密内嵌进刷入器, 编成单个 arm64 可执行文件
+  # 把所有 ko 加密内嵌进刷入器, 编成单个 arm64 可执行文件
   flasher:
     needs: [build, license]
     runs-on: ubuntu-22.04
@@ -1101,10 +1101,20 @@ jobs:
           OBJ=tools/flasher/obj/local/arm64-v8a/objs/wind_flash/payload.o
           echo "== 产物"; ls -l "$BIN"
           echo "== payload.o"; ls -l "$OBJ" || echo "找不到 payload.o"
-          WANT=$(python3 -c "import re;print(sum(int(m) for m in re.findall(r'\", (\\d+)u, \\{', open('tools/flasher/jni/payload.c').read())))")
+          # payload.c 行格式: { "<family>", "<kver>", "<vermagic>", <压缩后>, <原始>, { nonce }, b64_N },
+          WANT=$(python3 - <<'PY'
+          import re
+          s = open("tools/flasher/jni/payload.c").read()
+          print(sum(int(a) for a, _ in re.findall(r', ([0-9]+)u, ([0-9]+)u, \{', s)))
+          PY
+          )
           GOT=$(stat -c%s "$BIN")
-          echo "载荷 $WANT 字节 / 刷入器 $GOT 字节"
-          if [ "$WANT" -gt 0 ] && [ "$GOT" -lt $((WANT / 4)) ]; then
+          echo "载荷（压缩后合计）$WANT 字节 / 刷入器 $GOT 字节"
+          if [ "${WANT:-0}" -le 0 ]; then
+            echo "::error::payload.c 里没读到载荷大小，这个自检等于没做"
+            exit 1
+          fi
+          if [ "$GOT" -lt $((WANT / 4)) ]; then
             echo "::error::刷入器 $GOT 字节远小于载荷 $WANT 字节，载荷被链接器丢了"
             exit 1
           fi
@@ -1113,18 +1123,40 @@ jobs:
       - name: Self test unpack path
         run: |
           set -eu
-          KV=$(grep -oP '\{ "\K[0-9.]+' tools/flasher/jni/payload.c | head -1)
-          echo "用 $KV 试解"
           gcc -O2 -std=gnu11 -Itools/flasher/jni -o /tmp/wt \
             tools/selftest_extract.c \
             tools/flasher/jni/loader.c \
             tools/flasher/jni/chacha20.c \
             tools/flasher/jni/payload.c
-          WIND_KVER_FORCE="$KV" /tmp/wt /tmp/selftest.ko
-          ls -l /tmp/selftest.ko
-          # 解出来的必须是 ELF 且是 ko
-          head -c 4 /tmp/selftest.ko | od -An -tx1 | grep -q '7f 45 4c 46' \
-            || { echo "::error:: 解出来的不是 ELF"; exit 1; }
+          # 逐条验：payload.c 每行 { "<family>", "<kver>", "<vermagic>", ... }，取第二列
+          mapfile -t KVERS < <(python3 - <<'PY'
+          import re
+          s = open("tools/flasher/jni/payload.c").read()
+          print("\n".join(re.findall(r'\{\s*"[^"]*",\s*"([^"]+)"', s)))
+          PY
+          )
+          if [ "${#KVERS[@]}" -eq 0 ]; then
+            echo "::error::payload.c 里没读到内核版本，自检无法进行"
+            exit 1
+          fi
+          echo "载荷共 ${#KVERS[@]} 条：${KVERS[*]}"
+          n=0
+          for KV in "${KVERS[@]}"; do
+            OUT="/tmp/selftest-$KV.ko"
+            if ! WIND_KVER_FORCE="$KV" /tmp/wt "$OUT" >"/tmp/wt-$KV.log" 2>&1; then
+              echo "::error::$KV 解包失败"
+              cat "/tmp/wt-$KV.log"
+              exit 1
+            fi
+            if ! head -c 4 "$OUT" | od -An -tx1 | grep -q '7f 45 4c 46'; then
+              echo "::error::$KV 解出来不是 ELF"
+              cat "/tmp/wt-$KV.log"
+              exit 1
+            fi
+            echo "  [OK] $KV -> $(stat -c%s "$OUT") 字节"
+            n=$((n + 1))
+          done
+          echo "[OK] $n 条载荷全部解包为 ELF"
 
       - name: Upload flasher
         uses: actions/upload-artifact@v4
