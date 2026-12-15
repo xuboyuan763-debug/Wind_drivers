@@ -13,6 +13,15 @@
 #include "rthook.h"
 
 /*
+ * rt 跳板引擎开关：该引擎的透传路径还没补 trampoline（详见
+ * rthook_install_ioctl() 的注释），装上去会让普通 ioctl 无限递归或丢 prologue，
+ * 所以默认关闭，装也只会返回 -ENOENT，让上层回退到内联 / kretprobe。
+ */
+static int rt_hook_enable;
+module_param_named(rt_hook, rt_hook_enable, int, 0644);
+MODULE_PARM_DESC(rt_hook, "1=启用 rt 跳板引擎(实验, 透传未完成) 0=关闭(默认)");
+
+/*
  * CFI 兼容：内核的跨模块间接调用会走 mod->cfi_check
  * （cfi_init(): mod->cfi_check = find_kallsyms_symbol_value(mod, "__cfi_check")）。
  * 未启用 CFI 编译的模块没有这个符号，内核就会拿到 NULL / 类型不匹配 → BUG。
@@ -115,8 +124,22 @@ static unsigned long resolve_sys_ioctl(void)
 
 int rthook_install_ioctl(void)
 {
-	unsigned long target = resolve_sys_ioctl();
+	unsigned long target;
 	int r;
+
+	/*
+	 * 这个引擎的“透传”是坏的：
+	 *   g_orig = target 就是已打过 16 字节绝对跳转补丁的入口本身，
+	 *   非通道 fd 会跳回自己 → 无限递归 → 内核栈溢出；
+	 *   改成 target+16 又会跳过前 4 条指令（prologue 丢失），
+	 *   普通 ioctl 全部行为错乱。
+	 * 要恢复它必须补 trampoline（先重放被覆盖的 4 条指令再跳 target+16，
+	 * 与 inlinehook.c 同一套做法）。在补齐之前默认不启用。
+	 */
+	if (!READ_ONCE(rt_hook_enable))
+		return -ENOENT;
+
+	target = resolve_sys_ioctl();
 
 	if (!target)
 		return -ENOENT;
