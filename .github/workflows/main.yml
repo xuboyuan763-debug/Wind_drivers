@@ -871,15 +871,22 @@ jobs:
           fi
           make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-          for k in CFI_CLANG LTO_CLANG_FULL LTO_CLANG_THIN LTO_NONE; do
+          for k in CFI_CLANG LTO_CLANG LTO_CLANG_FULL LTO_CLANG_THIN LTO_NONE; do
             echo "   $k = $(./scripts/config --state CONFIG_$k 2>/dev/null)"
           done
           if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
             echo "::error::这棵树开不出 CONFIG_CFI_CLANG，产物不可能带 CFI"
             exit 1
           fi
-          if [ "$(./scripts/config --state CONFIG_LTO_CLANG_FULL 2>/dev/null)" != "y" ] && \
-             [ "$(./scripts/config --state CONFIG_LTO_CLANG_THIN 2>/dev/null)" != "y" ]; then
+          # LTO 符号各代叫法不同：5.4/5.10 是单一 LTO_CLANG（5.4 的 ThinLTO 是子开关），
+          # 5.15+ 才是 LTO_CLANG_FULL/LTO_CLANG_THIN 的 choice。任一为 y 即可。
+          LTO_OK=0
+          for k in LTO_CLANG LTO_CLANG_FULL LTO_CLANG_THIN; do
+            if [ "$(./scripts/config --state CONFIG_$k 2>/dev/null)" = "y" ]; then
+              LTO_OK=1
+            fi
+          done
+          if [ "$LTO_OK" != "1" ]; then
             echo "::error::CFI 开了但没有任何 LTO，产物不会带 CFI 元数据"
             exit 1
           fi

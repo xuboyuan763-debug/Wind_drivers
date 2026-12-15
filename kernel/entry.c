@@ -36,21 +36,11 @@
 #include <linux/rcupdate.h>
 bool g_wind_unloading;
 static struct driver_session *g_sess;
-int wind_diag_format(char *buf, size_t len)
-{
-	extern u64 g_wind_hide_hits;
-	extern void paras_stats(u64 *reqs, u64 *bad);
-	extern const char *paras_host_name(void);
-	extern int paras_host_id(void);
-	extern int paras_hooks(void);
-	extern u64 g_wind_hide_calls;
-	extern u64 g_wind_hide_entry;
-	extern int g_wind_hide_probes;
-extern int wind_hide_mode_get(void);
-extern int wind_modhide_state(void);
+
 extern int  wind_hide_reap(void);
 extern void touch_release_all(void);
 extern int  uxn_release_pid(pid_t pid);
+
 /*
  * 目标进程退出后的连带清理：所有“按 pid 记死在全局状态里”的子系统都要收掉。
  * 不做这些的后果：触点永久按住、陀螺仪永久带偏移、ACE/隐藏把复用的 pid
@@ -80,6 +70,19 @@ static bool wind_sess_ok(void)
 	session_reset(g_sess);
 	return false;
 }
+
+int wind_diag_format(char *buf, size_t len)
+{
+	extern u64 g_wind_hide_hits;
+	extern void paras_stats(u64 *reqs, u64 *bad);
+	extern const char *paras_host_name(void);
+	extern int paras_host_id(void);
+	extern int paras_hooks(void);
+	extern u64 g_wind_hide_calls;
+	extern u64 g_wind_hide_entry;
+	extern int g_wind_hide_probes;
+	extern int wind_hide_mode_get(void);
+	extern int wind_modhide_state(void);
 	u64 pr = 0, pb = 0;
 	paras_stats(&pr, &pb);
 	return snprintf(buf, len,

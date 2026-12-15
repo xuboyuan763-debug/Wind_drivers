@@ -21,6 +21,7 @@ extern bool g_wind_unloading;
 #include <linux/highmem.h>
 #include "compat.h"
 #include "sym.h"
+#include "memory.h"
 #include "sharemem.h"
 #include "comm.h"
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(5, 8, 0)
