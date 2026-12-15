@@ -50,9 +50,26 @@ ext_objs := ext/arm64_decode/arm64_decode.o \
 #   make ... WIND_FULL_EMU=1
 ifeq ($(WIND_FULL_EMU),1)
 ccflags-y += -DWIND_USE_FULL_EMULATOR
-# 模拟器的硬件模板用了 LSE 原子指令与 CRC/FP 扩展，
-# 内核默认 -march=armv8-a 不允许，必须显式抬到 armv8.5-a
-ccflags-y += -march=armv8.5-a+crc+lse+fullfp16
+# 模拟器的硬件模板用了 LSE 原子指令、CRC、FP16(含 FMLAL)、dotprod、
+# i8mm、BF16、SHA3，内核默认 -march=armv8-a 不允许。
+#
+# 注意：-march= 后面的扩展名必须用 clang 的 AArch64 扩展名
+# (crc / lse / fp16 / fp16fml / dotprod ...)，而 fullfp16 只是 LLVM
+# 内部的 -target-feature 名字，写进 -march 会被所有版本的 clang 拒绝：
+#   clang: error: unsupported argument 'armv8.5-a+crc+lse+fullfp16'
+#          to option '-march='
+# （clang-14 措辞不同但同样是拒绝。）
+# 因此 -march 只保留合法的架构基线，具体特性统一用 -Xclang -target-feature
+# 打开：这条路径不经过 -march 的扩展名解析，clang 12/14/17/19/21 均可用。
+ccflags-y += -march=armv8.5-a
+ccflags-y += -Xclang -target-feature -Xclang +fullfp16
+ccflags-y += -Xclang -target-feature -Xclang +fp16fml
+ccflags-y += -Xclang -target-feature -Xclang +dotprod
+ccflags-y += -Xclang -target-feature -Xclang +i8mm
+ccflags-y += -Xclang -target-feature -Xclang +bf16
+ccflags-y += -Xclang -target-feature -Xclang +crc
+ccflags-y += -Xclang -target-feature -Xclang +lse
+ccflags-y += -Xclang -target-feature -Xclang +sha3
 # 5.10 的 Kbuild 会传 -no-integrated-as，交给 binutils 的 as；
 # 那个 as 不认 clang 的 fullfp16 拼法，也常因参数不匹配直接失败。
 # 强制用 clang 自己的集成汇编器，它认识 -march 里的全部特性。
