@@ -82,9 +82,13 @@ static char g_chan_engine[32] = "init";
 module_param_string(chan_engine, g_chan_engine, sizeof(g_chan_engine), 0444);
 MODULE_PARM_DESC(chan_engine, "只读: 当前通道引擎 inline / kretprobe / off");
 
-static int chan_install;   /* 0=只加载不挂钩(默认, 用于隔离崩溃) 1=安装通道 */
+/*
+ * 默认 1：默认 0 时 wind_hook_install() 直接返回，一个 hook 都不装，
+ * 用户态 probe 必然失败（“加载了但连不上”）。要隔离崩溃时显式给 chan_install=0。
+ */
+static int chan_install = 1;
 module_param_named(chan_install, chan_install, int, 0444);
-MODULE_PARM_DESC(chan_install, "0=不安装任何 hook(默认) 1=安装通道");
+MODULE_PARM_DESC(chan_install, "0=不安装任何 hook 1=安装通道(默认)");
 
 static int hook_engine = 4;
 module_param(hook_engine, int, 0644);
@@ -631,8 +635,12 @@ int wind_hook_install(void)
 
 void wind_hook_remove(void)
 {
-	if (!READ_ONCE(g_on))
-		return;
+	/*
+	 * 不能再用 if (!g_on) return; 做早退：install 的每条失败分支都会把
+	 * g_on 置 false（entry 还把失败吞成 0），于是卸载时会整段跳过清理，
+	 * 留下已打补丁的内核 text / 已注册的 kretprobe → 卸载后取指崩溃。
+	 * 各子清理函数自带状态守卫，重复调用是幂等的。
+	 */
 	WRITE_ONCE(g_on, false);
 	synchronize_rcu();
 	rthook_remove_ioctl();

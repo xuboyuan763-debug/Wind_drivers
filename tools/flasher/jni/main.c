@@ -532,7 +532,8 @@ do_load:
 	{
 		char a_hd[32], a_hp[32], a_hg[32], a_ob[32], a_fl[32], a_gy[32];
 		char a_ps[32], a_kp[320], a_tr[32], a_tc[32], a_tm[32];
-		char *ins[14];
+		char a_il[32], a_ci[32];
+		char *ins[16];
 		int rc;
 
 		snprintf(a_hd, sizeof(a_hd), "hide_driver=%d",   c.hide_driver);
@@ -547,6 +548,14 @@ do_load:
 		snprintf(a_tc, sizeof(a_tc), "touch=%d",          c.touch ? 1 : 0);
 		snprintf(a_tm, sizeof(a_tm), "touch_mode=%d",     c.touch ? (c.touch_mode ? 1 : 0) : 0);
 		snprintf(a_kp, sizeof(a_kp), "ko_path=%s",       ko);
+		/*
+		 * 必须显式传这两项：
+		 *   init_level   默认 0 → 只做 sym+lic，通道/子系统全不启动；
+		 *   chan_install 默认 0 → 一个 hook 都不装。
+		 * 两条合起来就是“insmod 成功但用户态永远连不上”。
+		 */
+		snprintf(a_il, sizeof(a_il), "init_level=3");
+		snprintf(a_ci, sizeof(a_ci), "chan_install=1");
 
 		ins[0]  = "insmod";
 		ins[1]  = (char *)ko;
@@ -561,7 +570,9 @@ do_load:
 		ins[10] = a_tc;
 		ins[11] = a_tm;
 		ins[12] = a_kp;
-		ins[13] = NULL;
+		ins[13] = a_il;
+		ins[14] = a_ci;
+		ins[15] = NULL;
 
 		rc = run(ins);
 		if (rc != 0) {

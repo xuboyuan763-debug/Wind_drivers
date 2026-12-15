@@ -9,6 +9,7 @@
 #include <linux/gfp.h>
 #include <linux/sched.h>
 #include <linux/uaccess.h>
+#include <linux/pid.h>
 #include <generated/uapi/linux/version.h>
 #include <linux/version.h>
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4, 11, 0))
@@ -1280,7 +1281,7 @@ bool write_physical_address(phys_addr_t pa, const void __user *buffer, size_t si
 		return write_physical_nocache(pa, buffer, size);
 	return write_physical_direct(pa, buffer, size);
 }
-static struct mm_struct *session_get_mm(struct driver_session *sess)
+struct mm_struct *session_get_mm(struct driver_session *sess)
 {
 	if (!sess)
 		return NULL;
@@ -1578,6 +1579,8 @@ void session_bind(struct driver_session *sess, pid_t pid)
 {
 	struct pid *pid_struct;
 	struct task_struct *task;
+	struct mm_struct *mm;
+
 	if (!sess)
 		return;
 	wind_map_cache_purge();
@@ -1587,22 +1590,95 @@ void session_bind(struct driver_session *sess, pid_t pid)
 		sess->task = NULL;
 	}
 	sess->bound = false;
+	sess->tgid = 0;
 	pid_struct = find_get_pid(pid);
 	if (!pid_struct)
 		return;
-	rcu_read_lock();
-	task = pid_task(pid_struct, PIDTYPE_PID);
-	if (task && task->mm)
-		get_task_struct(task);
-	else
-		task = NULL;
-	rcu_read_unlock();
+	task = get_pid_task(pid_struct, PIDTYPE_PID);
 	put_pid(pid_struct);
 	if (!task)
 		return;
+	/*
+	 * 三重存活判据：只看 task->mm 会把“正在退出”的目标也判成可用
+	 * （PF_EXITING 已置但 exit_mm 还没跑），绑定后 1ms 就失效。
+	 */
+	if (!pid_alive(task) || (READ_ONCE(task->flags) & PF_EXITING)) {
+		put_task_struct(task);
+		return;
+	}
+	mm = get_task_mm(task);
+	if (!mm) {
+		put_task_struct(task);
+		return;
+	}
+	if (!mmget_not_zero(mm)) {
+		wind_mmput(mm);
+		put_task_struct(task);
+		return;
+	}
+	/* 两份引用都还回去：本模块不长期 pin mm，每次操作由 session_get_mm 现取 */
+	wind_mmput(mm);
+	wind_mmput(mm);
 	sess->task = task;
-	sess->mm_pin = kh_get_task_mm(task);
-	sess->bound = sess->mm_pin != NULL;
+	sess->tgid = pid;
+	sess->bound = true;
+	wind_tr_cache_purge();
+}
+
+/*
+ * 惰性校验 + 自愈：目标死了就地拆会话，让后续 BIND 能干净重来。
+ * 注意这里不长期持有 mm：长时间 pin 住一个已死进程的 mm 会把它的整个
+ * 地址空间（页表 + 所有匿名页）永久留在内存里，反复 -9 直接 OOM。
+ */
+bool session_revalidate(struct driver_session *sess)
+{
+	struct task_struct *task;
+	struct mm_struct *mm;
+
+	if (!sess || !sess->bound)
+		return false;
+	if (!sess->task)
+		goto dead;
+
+	task = sess->task;
+	if (!pid_alive(task) || (READ_ONCE(task->flags) & PF_EXITING))
+		goto dead;
+
+	mm = get_task_mm(task);
+	if (!mm)
+		goto dead;               /* exit_mm 已跑：地址空间没了 */
+	if (!mmget_not_zero(mm)) {
+		wind_mmput(mm);
+		goto dead;
+	}
+	wind_mmput(mm);                  /* 放掉 mmget_not_zero 的那份，只留 get_task_mm 的 */
+	if (sess->mm_pin != mm) {
+		if (sess->mm_pin)
+			wind_mmput(sess->mm_pin);   /* 放掉过期的缓存引用 */
+		sess->mm_pin = mm;              /* 接管 get_task_mm 给的那份 */
+	} else {
+		/* 还是同一个 mm：新取的那份直接还掉，继续用已有缓存引用 */
+		wind_mmput(mm);
+	}
+	return true;
+
+dead:
+	session_reset(sess);
+	return false;
+}
+
+/* 拆会话但保留结构体本身：避免与并发请求之间出现 kfree 造成的 UAF */
+void session_reset(struct driver_session *sess)
+{
+	if (!sess)
+		return;
+	session_unpin_mm(sess);
+	if (sess->task) {
+		put_task_struct(sess->task);
+		sess->task = NULL;
+	}
+	sess->bound = false;
+	sess->tgid = 0;
 	wind_tr_cache_purge();
 }
 void session_destroy(struct driver_session *sess)

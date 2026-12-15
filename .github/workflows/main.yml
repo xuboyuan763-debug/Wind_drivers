@@ -57,7 +57,7 @@ jobs:
             ref: android12-5.4.147_r00
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
@@ -74,7 +74,7 @@ jobs:
             ref: android12-5.4.191_r00
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "1"
@@ -93,7 +93,7 @@ jobs:
             ref: ""
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
@@ -113,7 +113,7 @@ jobs:
             ref: ""
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
@@ -133,7 +133,7 @@ jobs:
             ref: ""
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
@@ -152,7 +152,7 @@ jobs:
             ref: ""
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
@@ -171,7 +171,7 @@ jobs:
             ref: ""
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
@@ -189,7 +189,7 @@ jobs:
             ref: android12-5.10.252_r00
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
@@ -208,7 +208,7 @@ jobs:
             ref: android13-5.15.167_r00
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=1"
+            cc: "LLVM=1 LLVM_IAS=1"
             llvmver: "14"
             llvm_unprefixed: "1"
             host_common: "0"
@@ -226,7 +226,7 @@ jobs:
             ref: android14-6.1
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=-17"
+            cc: "LLVM=-17 LLVM_IAS=1"
             llvmver: "17"
             llvm_unprefixed: "0"
             host_common: "0"
@@ -242,7 +242,7 @@ jobs:
             ref: android15-6.6.66_r00
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=-18"
+            cc: "LLVM=-18 LLVM_IAS=1"
             llvmver: "18"
             llvm_unprefixed: "0"
             host_common: "0"
@@ -257,7 +257,7 @@ jobs:
             ref: android16-6.12-2025-06_r49
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=-19"
+            cc: "LLVM=-19 LLVM_IAS=1"
             llvmver: "19"
             llvm_unprefixed: "0"
             host_common: "0"
@@ -273,7 +273,7 @@ jobs:
             ref: android17-6.18-2026-06_r82
             zero_versions: "1"
             config: gki_defconfig
-            cc: "LLVM=-21"
+            cc: "LLVM=-21 LLVM_IAS=1"
             llvmver: "21"
             llvm_unprefixed: "0"
             host_common: "0"
@@ -613,7 +613,7 @@ jobs:
             cp "$GITHUB_WORKSPACE/$CFG" .config
             if [ -n "$AOSP_CLANG_BIN" ]; then
             export PATH="$AOSP_CLANG_BIN:$PATH"
-            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+            CCP="LLVM=1 LLVM_IAS=1"
           else
             CCP="${{ matrix.cc }}"
           fi
@@ -692,7 +692,7 @@ jobs:
 
           if [ -n "$AOSP_CLANG_BIN" ]; then
             export PATH="$AOSP_CLANG_BIN:$PATH"
-            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+            CCP="LLVM=1 LLVM_IAS=1"
           else
             CCP="${{ matrix.cc }}"
           fi
@@ -754,7 +754,7 @@ jobs:
           if [ "${{ matrix.mode }}" = "full" ]; then
             if [ -n "$AOSP_CLANG_BIN" ]; then
             export PATH="$AOSP_CLANG_BIN:$PATH"
-            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+            CCP="LLVM=1 LLVM_IAS=1"
           else
             CCP="${{ matrix.cc }}"
           fi
@@ -865,7 +865,7 @@ jobs:
           ./scripts/config --enable  CONFIG_CFI_CLANG
           if [ -n "$AOSP_CLANG_BIN" ]; then
             export PATH="$AOSP_CLANG_BIN:$PATH"
-            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+            CCP="LLVM=1 LLVM_IAS=1"
           else
             CCP="${{ matrix.cc }}"
           fi
@@ -895,7 +895,7 @@ jobs:
           if [ -n "$AOSP_CLANG_BIN" ]; then
             export PATH="$AOSP_CLANG_BIN:$PATH"
             echo "== 使用 AOSP clang: $(command -v clang)"
-            CCP="CC=clang LD=ld.lld AR=llvm-ar NM=llvm-nm OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump READELF=llvm-readelf STRIP=llvm-strip"
+            CCP="LLVM=1 LLVM_IAS=1"
           else
             CCP="${{ matrix.cc }}"
           fi

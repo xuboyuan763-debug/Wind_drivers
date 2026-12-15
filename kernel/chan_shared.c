@@ -10,6 +10,7 @@
 #include <linux/delay.h>
 #include <linux/slab.h>
 #include <linux/uaccess.h>
+#include <linux/mutex.h>
 #include <linux/version.h>
 #include <linux/pid.h>
 #include <linux/rcupdate.h>
@@ -69,6 +70,13 @@ static struct mm_struct  *g_mm;
 static struct page	   *g_page;
 static struct wind_chan_req *g_req;       /* 内核侧映射 */
 static int g_stop;
+static int g_disconnect;                  /* 客户端请求断开（只断本连接，不停线程） */
+/*
+ * 串行化“调度线程正在处理请求”和“连接线程 detach”。
+ * 旧代码里 detach 会直接 put_page，而调度线程可能还在那一页上自旋/回写，
+ * 于是对已归还的页做原子读写 → 随机崩核。用一把互斥锁把两者隔开。
+ */
+static DEFINE_MUTEX(g_chan_ops_lock);
 
 static inline int comm_match(const char *comm)
 {
@@ -81,6 +89,8 @@ static int chan_attach(struct task_struct *task)
 	struct page *page = NULL;
 	int r;
 
+	if (g_proc)
+		return -EBUSY;
 	if (!mm)
 		return -EINVAL;
 
@@ -107,17 +117,27 @@ static int chan_attach(struct task_struct *task)
 
 static void chan_detach(void)
 {
-	if (g_proc) {
-		put_task_struct(g_proc);
-		g_proc = NULL;
-	}
-	chan_unpin_page(g_page);
+	struct task_struct *t;
+	struct mm_struct *mm;
+	struct page *pg;
+
+	/* 先摘掉引用再释放：持有 g_chan_ops_lock 时调度线程不可能正在用这一页 */
+	mutex_lock(&g_chan_ops_lock);
+	t = g_proc;
+	g_proc = NULL;
+	mm = g_mm;
+	g_mm = NULL;
+	pg = g_page;
 	g_page = NULL;
 	g_req = NULL;
-	if (g_mm) {
-		mmput(g_mm);
-		g_mm = NULL;
-	}
+	mutex_unlock(&g_chan_ops_lock);
+
+	if (t)
+		put_task_struct(t);
+	if (pg)
+		chan_unpin_page(pg);
+	if (mm)
+		mmput(mm);
 }
 
 /* ---------------- 请求处理 ---------------- */
@@ -186,7 +206,12 @@ static void chan_handle(struct wind_chan_req *q)
 					  (unsigned long)q->arg1);
 		break;
 	case WREQ_EXIT:
-		g_stop = 1;
+		/*
+		 * 只标记“本连接断开”，不要 g_stop = 1：
+		 * 那会让两个内核线程永久退出，之后所有客户端都连不上，
+		 * 只能 rmmod + insmod 才能恢复（表现为通道一次性死亡）。
+		 */
+		WRITE_ONCE(g_disconnect, 1);
 		ret = 0;
 		break;
 	default:
@@ -199,33 +224,64 @@ static void chan_handle(struct wind_chan_req *q)
 static int chan_conn_fn(void *unused)
 {
 	while (!kthread_should_stop() && !READ_ONCE(g_stop)) {
+		pid_t cand[8];
+		int i, n;
 		struct task_struct *t;
 
-		if (!g_proc) {
-			rcu_read_lock();
-			for_each_process(t) {
-				if (t == g_proc)
-					continue;
-				if (!comm_match(t->comm))
-					continue;
-				get_task_struct(t);
-				rcu_read_unlock();
-				if (chan_attach(t))
-					pr_info("wind-chan: 连接 %s 失败\n", g_comm);
-				put_task_struct(t);
-				rcu_read_lock();
-			}
-			rcu_read_unlock();
-			msleep(200);
-			continue;
-		}
-		/* 客户端退出则断开，等下一次连接 */
-		if (g_proc->flags & PF_EXITING) {
-			pr_info("wind-chan: 客户端退出，断开\n");
+		if (READ_ONCE(g_disconnect)) {
+			WRITE_ONCE(g_disconnect, 0);
+			pr_info("wind-chan: 客户端请求断开\n");
 			chan_detach();
 			continue;
 		}
-		msleep(500);
+		if (g_proc) {
+			/*
+			 * 客户端存活判定：-9 之后 PF_EXITING 只会挂很短时间，
+			 * 只看它会漏；同时看 pid_alive 与 mm，任一失效就断开，
+			 * 这样新客户端能立刻接上（旧代码最长要等 500ms 且可能永远接不上）。
+			 */
+			t = g_proc;   /* get_task_struct 保住引用，可安全读字段 */
+			if (!pid_alive(t) || (READ_ONCE(t->flags) & PF_EXITING) ||
+			    !get_task_mm(t)) {
+				pr_info("wind-chan: 客户端退出，断开\n");
+				chan_detach();
+				continue;
+			}
+			msleep(500);
+			continue;
+		}
+		/*
+		 * 先只收集 tgid，再按 tgid 重新取 task：
+		 * 旧代码在 for_each_process 里 put_task_struct 后还把 t 当迭代游标，
+		 * 中间又重开一个 RCU 临界区，那个 task_struct 可能已被释放 → UAF。
+		 */
+		n = 0;
+		rcu_read_lock();
+		for_each_process(t) {
+			if (n >= (int)ARRAY_SIZE(cand))
+				break;
+			if (!comm_match(t->comm))
+				continue;
+			cand[n++] = t->tgid;
+		}
+		rcu_read_unlock();
+		for (i = 0; i < n; i++) {
+			struct pid *pid = find_get_pid(cand[i]);
+
+			if (!pid)
+				continue;
+			t = get_pid_task(pid, PIDTYPE_PID);
+			put_pid(pid);
+			if (!t)
+				continue;
+			if (chan_attach(t) == 0) {
+				put_task_struct(t);
+				break;      /* 连上一个就够，别覆盖已连接的引用 */
+			}
+			pr_info("wind-chan: 连接 %s 失败\n", g_comm);
+			put_task_struct(t);
+		}
+		msleep(200);
 	}
 	return 0;
 }
@@ -254,11 +310,21 @@ static int chan_disp_fn(void *unused)
 			continue;
 		}
 		idle = 0;
+		/*
+		 * 与 chan_detach() 互斥：detach 只在拿到这把锁之后才 put_page，
+		 * 因此这里对 q 的读写一定发生在页仍然有效的时候。
+		 */
+		mutex_lock(&g_chan_ops_lock);
+		if (g_req != q) {
+			mutex_unlock(&g_chan_ops_lock);
+			continue;
+		}
 		__atomic_store_n(&q->kernel, 0, __ATOMIC_RELAXED);
 		chan_handle(q);
 		__atomic_store_n(&q->user, 1, __ATOMIC_RELEASE);
 		/* 通知可能在 wfe 里等待的用户态（对应 sev 指令） */
 		asm volatile("sev" ::: "memory");
+		mutex_unlock(&g_chan_ops_lock);
 	}
 	return 0;
 }

@@ -79,10 +79,15 @@ static const struct kernel_param_ops wind_diag_ops = {
 };
 module_param_cb(diag, &wind_diag_ops, NULL, 0444);
 MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
-static int init_level;
+/*
+ * 默认 3：默认值如果是 0，insmod 之后只做了符号解析，通道/子系统全不启动，
+ * 用户态 probe 直接失败 —— 表现就是“模块加载了但连不上”。
+ * 现场要最小化加载时用 init_level=0/1 显式指定。
+ */
+static int init_level = 3;
 module_param_named(init_level, init_level, int, 0444);
 MODULE_PARM_DESC(init_level,
-	"初始化层级: 0=sym+lic(最小) 1=+通道 2=+cfg/sharemem/ipibp 3=全部");
+	"初始化层级: 0=sym+lic(最小) 1=+通道 2=+cfg/sharemem/ipibp 3=全部(默认)");
 
 static int chan_init_mark;
 module_param_named(chan_init_mark, chan_init_mark, int, 0444);
@@ -134,8 +139,17 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 	case OP_READ_BATCH: case OP_WRITE_BATCH:
 	case OP_SET_MODE: case OP_MODULE_BASE:
 	case OP_HIDE_FILE:
-		if (!g_sess || !g_sess->bound || !g_sess->task || !g_sess->task->mm)
+		if (!g_sess || !g_sess->bound)
 			return -ENOTCONN;
+		/*
+		 * 目标进程被 -9 / 崩溃后，task->mm 会变 NULL。旧代码把它当
+		 * 会话有效性判据，且没有任何复位路径 → 之后每个请求都是
+		 * -ENOTCONN，而唯一能救的 OP_BIND 对已死目标又返回 -ESRCH，
+		 * 用户态于是永久失联。这里就地拆会话并明确回 -ESRCH：
+		 * 客户端重新 BIND 就自愈。
+		 */
+		if (!session_revalidate(g_sess))
+			return -ESRCH;
 		break;
 	default:
 		break;
@@ -164,10 +178,12 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 	}
 	case OP_UNBIND:
 	{
-		if (g_sess) {
-			session_destroy(g_sess);
-			g_sess = NULL;
-		}
+		/*
+		 * 只复位不 kfree：并发请求可能正持有 g_sess 指针，
+		 * 在这里 free 会让它们踩到已释放内存（UAF）。
+		 */
+		if (g_sess)
+			session_reset(g_sess);
 		return 0;
 	}
 	case OP_SET_MODE:
@@ -322,38 +338,55 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		int ret;
 		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
 			return -EFAULT;
-		if (!g_sess || !g_sess->bound || !g_sess->task || !g_sess->task->mm)
+		if (!g_sess || !g_sess->bound)
 			return -ENOTCONN;
-		mm = g_sess->task->mm;
+		if (!session_revalidate(g_sess))
+			return -ESRCH;
+		/* 取一份带引用的 mm：目标并发退出/换绑时不会踩到已释放的 mm */
+		mm = session_get_mm(g_sess);
+		if (!mm)
+			return -ESRCH;
 		if (req.action == PAGE_HOOK_REMOVE)
-			return pagehook_remove(mm, req.address);
+			{ ret = pagehook_remove(mm, req.address); wind_mmput(mm); return ret; }
 		if (req.action != PAGE_HOOK_INSTALL)
-			return -EINVAL;
+			{ wind_mmput(mm); return -EINVAL; }
 		if (!req.patch_buffer || !req.patch_size ||
 		    req.patch_size > PAGE_HOOK_PATCH_MAX)
-			return -EINVAL;
+			{ wind_mmput(mm); return -EINVAL; }
 		if (clonebp_page_armed(req.address))
-			return -EBUSY;
+			{ wind_mmput(mm); return -EBUSY; }
 		kbuf = kmalloc(req.patch_size, GFP_KERNEL);
 		if (!kbuf)
-			return -ENOMEM;
+			{ wind_mmput(mm); return -ENOMEM; }
 		if (copy_from_user(kbuf, (void __user *)req.patch_buffer,
 				   req.patch_size)) {
 			kfree(kbuf);
+			wind_mmput(mm);
 			return -EFAULT;
 		}
 		ret = pagehook_install(mm, req.address, kbuf, req.patch_size);
 		kfree(kbuf);
+		wind_mmput(mm);
 		return ret;
 	}
 	case OP_HOOK_VIEW:
 	{
 		HOOK_VIEW_REQUEST req;
+		struct mm_struct *mm;
+		int ret;
+
 		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
 			return -EFAULT;
-		if (!g_sess || !g_sess->bound || !g_sess->task || !g_sess->task->mm)
+		if (!g_sess || !g_sess->bound)
 			return -ENOTCONN;
-		return pagehook_set_view(g_sess->task->mm, req.address, req.view);
+		if (!session_revalidate(g_sess))
+			return -ESRCH;
+		mm = session_get_mm(g_sess);
+		if (!mm)
+			return -ESRCH;
+		ret = pagehook_set_view(mm, req.address, req.view);
+		wind_mmput(mm);
+		return ret;
 	}
 	case OP_PAGEHOOK_STAT:
 	{
@@ -367,13 +400,20 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 	{
 		SHAREMEM_REQUEST req;
 		u64 tva = 0, cva = 0, sz = 0;
+		struct mm_struct *mm;
 		int ret;
 		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
 			return -EFAULT;
-		if (!g_sess || !g_sess->bound || !g_sess->task || !g_sess->task->mm)
+		if (!g_sess || !g_sess->bound)
 			return -ENOTCONN;
-		ret = sharemem_alloc(g_sess->task->mm, current->mm,
+		if (!session_revalidate(g_sess))
+			return -ESRCH;
+		mm = session_get_mm(g_sess);
+		if (!mm)
+			return -ESRCH;
+		ret = sharemem_alloc(mm, current->mm,
 				     req.size, req.protection, &tva, &cva, &sz);
+		wind_mmput(mm);
 		if (ret)
 			return ret;
 		req.target_address = tva;
@@ -386,12 +426,18 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 	case OP_MEM_FREE:
 	{
 		SHAREMEM_REQUEST req;
+		struct mm_struct *mm;
+		int ret;
 		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
 			return -EFAULT;
 		if (!g_sess || !g_sess->bound)
 			return -ENOTCONN;
-		return sharemem_free(g_sess->task ? g_sess->task->mm : NULL,
-				     req.target_address);
+		mm = session_get_mm(g_sess);
+		if (!mm)
+			return -ESRCH;
+		ret = sharemem_free(mm, req.target_address);
+		wind_mmput(mm);
+		return ret;
 	}
 	case OP_DIAG:
 	{
@@ -682,44 +728,75 @@ static int __init driver_entry(void)
 	printk(KERN_INFO "wind: hook engine=%s state=%d strict=%d\n",
 	       wind_hook_engine(), wind_hook_state(), 0);
 	if (init_level >= 3) {
-		if (windcfg_hide_driver_on())
-			wind_modhide_init();
 		ks_api_init();
+		/*
+		 * 只有在“确实存在用户态入口”时才隐藏自己。
+		 * 否则模块被摘出 modules 链表后：rmmod 按名字找不到（ENODEV）、
+		 * OP_MODULE_SHOW 也进不来 → 模块永远下不掉，只能重启。
+		 */
+		if (windcfg_hide_driver_on()) {
+			int live = wind_hook_state() ||
+				   wind_chan_shared_state() ||
+				   paras_hooks();
+
+			if (transport != 0 && live) {
+				wind_modhide_init();
+			} else {
+				pr_warn("[wind] 没有可用的用户态入口, 跳过模块隐藏"
+					"(否则 rmmod 将不可用); 需要隐藏请加 modhide 显式打开\n");
+			}
+		}
 	}
 printk(KERN_INFO "wind: init 完成 level=%d\n", init_level);
 	return 0;
 }
 static void __exit driver_unload(void)
 {
-	wind_modhide_restore();
+	/*
+	 * 卸载顺序：先掐入口 → 再停线程 → 再取消回调 → 再还原现场 → 最后收自己。
+	 * 旧顺序把 wind_chan_shared_stop() 排在十几处清理之后，那两个内核线程
+	 * 会在整个拆卸过程中继续把 OP_* 分发进已经被释放的子系统，随机 panic
+	 * 或卡死在 mmap_lock 上（表现为 rmmod 卡 D 状态）。
+	 */
 	WRITE_ONCE(g_wind_unloading, true);
 	synchronize_rcu();
 	printk("[+] wind: unload start\n");
-	windcfg_exit();
-	printk("[+] wind: -cfg\n");
+	wind_hook_remove();          /* 先拆 ioctl 通道：之后不会再有新请求进来 */
+	printk("[+] wind: -hook\n");
+	paras_exit();
+	printk("[+] wind: -paras\n");
+	wind_chan_shared_stop();     /* 停共享页两个内核线程并等它们真的退出 */
+	printk("[+] wind: -chan\n");
+	synchronize_rcu();
+
+	/* 恢复可见性：必须在任何 free 之前；仍失败则自环兜底，避免 free_module 写 LIST_POISON */
+	(void)wind_modhide_restore();
+	if (wind_modhide_list_hidden()) {
+		pr_err("[wind] module 链表恢复失败, 用自环兜底(避免 free_module 写 LIST_POISON)\n");
+		INIT_LIST_HEAD(&THIS_MODULE->list);
+	}
 	wind_modhide_exit();
 	printk("[+] wind: -modhide\n");
 	unhide_all();
 	printk("[+] wind: -hide\n");
 	ace_exit();
 	printk("[+] wind: -ace\n");
+	ipibp_exit();
+	wind_etm_exit();
 	ks_api_exit();
 	printk("[+] wind: -ks\n");
-	sharemem_module_exit();
+	kgsl_hook_remove();
+	printk("[+] wind: -kgsl\n");
+	wind_vinput_exit();
+	wind_pt_exit();
 	pagehook_module_exit();
 	clonebp_module_exit();
 	printk("[+] wind: -clonebp\n");
-	kgsl_hook_remove();
-	printk("[+] wind: -kgsl\n");
+	sharemem_module_exit();
+	windcfg_exit();
+	printk("[+] wind: -cfg\n");
 	printk("[+] wind: wait rcu\n");
 	synchronize_rcu();
-	paras_exit();
-	printk("[+] wind: -paras\n");
-	wind_hook_remove();
-	ipibp_exit();
-	wind_chan_shared_stop();
-	wind_pt_exit();
-	printk("[+] wind: -nl\n");
 	wind_map_cache_purge();
 	printk("[+] wind: -maps\n");
 	if (g_sess) {

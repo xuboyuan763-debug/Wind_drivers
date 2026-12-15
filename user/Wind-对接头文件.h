@@ -815,6 +815,17 @@ private:
 
 		pthread_mutex_lock(&mtx);
 		ret = xfer_locked(op, arg);
+		/*
+		 * 目标进程被 -9 / 崩溃后，内核会把会话就地拆掉并返回 ESRCH，
+		 * 未绑定时返回 ENOTCONN。旧客户端把 bound 当缓存，于是之后每次
+		 * 调用都撞同一个错误、永不重绑（表现为“驱动连不上了”）。
+		 * 这里遇到这两个错误码就自动重绑一次再重试。
+		 */
+		if (ret < 0 && (errno == ESRCH || errno == ENOTCONN) &&
+		    op != OP_BIND && op != OP_UNBIND && pid > 0) {
+			if (xfer_locked(OP_BIND, (uintptr_t)pid) == 0)
+				ret = xfer_locked(op, arg);
+		}
 		pthread_mutex_unlock(&mtx);
 		return ret;
 	}
