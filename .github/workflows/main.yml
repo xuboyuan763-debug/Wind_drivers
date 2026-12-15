@@ -863,6 +863,8 @@ jobs:
           ./scripts/config --enable  CONFIG_LTO_CLANG_THIN
           ./scripts/config --enable  CONFIG_LTO_CLANG_FULL
           ./scripts/config --enable  CONFIG_CFI_CLANG
+          # 6.18 起选项改名：CFI_CLANG 只剩过渡别名，真正的开关是 CONFIG_CFI
+          ./scripts/config --enable  CONFIG_CFI 2>/dev/null || true
           if [ -n "${AOSP_CLANG_BIN:-}" ]; then
             export PATH="$AOSP_CLANG_BIN:$PATH"
             CCP="LLVM=1 LLVM_IAS=1"
@@ -871,11 +873,18 @@ jobs:
           fi
           make ARCH=arm64 $CCP CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
 
-          for k in CFI_CLANG LTO_CLANG LTO_CLANG_FULL LTO_CLANG_THIN LTO_NONE; do
+          for k in CFI CFI_CLANG LTO_CLANG LTO_CLANG_FULL LTO_CLANG_THIN LTO_NONE; do
             echo "   $k = $(./scripts/config --state CONFIG_$k 2>/dev/null)"
           done
-          if [ "$(./scripts/config --state CONFIG_CFI_CLANG 2>/dev/null)" != "y" ]; then
-            echo "::error::这棵树开不出 CONFIG_CFI_CLANG，产物不可能带 CFI"
+          # CFI 符号各代不同：<=6.12 是 CFI_CLANG，6.18+ 是 CFI。任一为 y 即可
+          CFI_OK=0
+          for k in CFI CFI_CLANG; do
+            if [ "$(./scripts/config --state CONFIG_$k 2>/dev/null)" = "y" ]; then
+              CFI_OK=1
+            fi
+          done
+          if [ "$CFI_OK" != "1" ]; then
+            echo "::error::这棵树开不出 CFI（CONFIG_CFI / CONFIG_CFI_CLANG 都为 n）"
             exit 1
           fi
           # LTO 符号各代叫法不同：5.4/5.10 是单一 LTO_CLANG（5.4 的 ThinLTO 是子开关），
