@@ -88,6 +88,13 @@ KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
 # 取反拼法并非所有 clang 版本都认，用 cc-option 探测：
 # 支持就加，不支持就静默跳过（避免 "not a recognized feature" 刷屏）。
 ccflags-y += $(call cc-option,-mno-general-regs-only,)
+# 强制开启 LSE 后，clang 仍可能为兼容旧 CPU 生成 outline atomics 调用
+# （__aarch64_ldadd4_acq_rel 等），这些外部调用会变成
+# R_AARCH64_PLT32 重定位，而模块加载器不支持：
+#   module wind: unsupported RELA relocation: 311
+# 关掉 outline atomics，并用 -fno-plt 避免生成 PLT 调用。
+ccflags-y += $(call cc-option,-mno-outline-atomics,)
+ccflags-y += $(call cc-option,-fno-plt,)
 wind-y += $(ext_objs)
 endif
 

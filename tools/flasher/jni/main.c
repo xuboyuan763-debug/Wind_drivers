@@ -180,44 +180,11 @@ static int ask_yn(const char *title, int def)
 	return line[0] == '1';
 }
 
-static const char *kParasArg[]  = { "off", "uring" };
 /* 通道选择：1=hook(ioctl) 2=共享页(WD)；共享页不挂 hook，最稳 */
 static const char *kTransportName[] = {
 	"ioctl-hook(内联/kprobe)",
 	"共享页(WD, 不挂 hook)",
 };
-static const char *kParasName[] = {
-	"PrctlHook",
-	"io_uring寄生",
-};
-#define PARAS_CNT ((int)(sizeof(kParasArg) / sizeof(kParasArg[0])))
-
-static void choose_comm(struct cfg *c)
-{
-	char line[32];
-	int i, v;
-	int cur = (c->paras >= 0 && c->paras < PARAS_CNT) ? c->paras : 0;
-
-	/* 旧配置里 uring=3 / zygote=1 / netd=2，这里统一映射到新菜单 */
-	if (c->paras >= 1 && c->paras <= 3)
-		cur = 1;
-
-	printf(TAG " " K_YEL "通讯：" K_RST);
-	for (i = 0; i < PARAS_CNT; i++) {
-		printf("%s(%d)%s", kParasName[i], i, (i + 1 < PARAS_CNT) ? " " : "");
-	}
-	printf("\n");
-	printf(TAG " " K_YEL "请选择你需要的通讯方式" K_RST
-	       " " K_DIM "[0-%d] 默认:%d：" K_RST, PARAS_CNT - 1, cur);
-	fflush(stdout);
-
-	if (read_line(line, sizeof(line)) < 0 || !line[0])
-		return;
-	v = atoi(line);
-	if (v >= 0 && v < PARAS_CNT)
-		c->paras = v;
-}
-
 static void load_cfg(struct cfg *c)
 {
 	FILE *f = fopen(CFG_PATH, "r");
@@ -400,10 +367,9 @@ int main(int argc, char **argv)
 
 		cfg_defaults(&old);
 		load_cfg(&old);
-		printf(K_GRY "上次配置: 驱动隐藏 %s · pid隐藏 %s · GPU隐藏 %s · 陀螺仪 %s · 通讯 %s" K_RST "\n",
+		printf(K_GRY "上次配置: 驱动隐藏 %s · pid隐藏 %s · GPU隐藏 %s · 陀螺仪 %s" K_RST "\n",
 		      old.hide_driver ? "开" : "关", old.hide_pid ? "开" : "关",
-		      old.hide_gpu ? "开" : "关", old.gyro ? "开" : "关",
-		      kParasArg[(old.paras >= 0 && old.paras < PARAS_CNT) ? old.paras : 0]);
+		      old.hide_gpu ? "开" : "关", old.gyro ? "开" : "关");
 		if (!old.gyro)
 			k_warn("上次陀螺仪控制是关闭的; 关掉它自瞄就没有改写通道了");
 		printf(TAG " " K_YEL "使用上次配置" K_RST " " K_DIM "[1-是/2-否]：" K_RST);
@@ -456,7 +422,6 @@ int main(int argc, char **argv)
 			k_dim("共享页通道：进程名需为 WD，请求页 0x2025827000");
 	}
 
-	choose_comm(&c);
     c.force_load    = ask01("强制加载", 1);
 	section(">>>反检测配置<<<");
 	c.hide_driver   = ask01("驱动隐藏", 1);
@@ -542,8 +507,8 @@ do_load:
 		snprintf(a_ob, sizeof(a_ob), "oppo_backdoor=%d", c.oppo_backdoor);
 		snprintf(a_fl, sizeof(a_fl), "force_load=%d",    c.force_load);
 		snprintf(a_gy, sizeof(a_gy), "gyro=%d",          c.gyro);
-		snprintf(a_ps, sizeof(a_ps), "paras=%s",
-			 kParasArg[(c.paras >= 0 && c.paras < PARAS_CNT) ? c.paras : 0]);
+		/* 通讯统一走 hook 通道，不再有 prctl / io_uring 分支 */
+		snprintf(a_ps, sizeof(a_ps), "paras=%s", "off");
 		snprintf(a_tr, sizeof(a_tr), "transport=%d",     c.transport ? c.transport : 1);
 		snprintf(a_tc, sizeof(a_tc), "touch=%d",          c.touch ? 1 : 0);
 		snprintf(a_tm, sizeof(a_tm), "touch_mode=%d",     c.touch ? (c.touch_mode ? 1 : 0) : 0);
