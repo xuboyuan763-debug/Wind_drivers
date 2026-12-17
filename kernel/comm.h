@@ -73,6 +73,11 @@ enum OPERATIONS
 	OP_VINPUT_INIT          = WIND_OP_BASE + 0xB8,
 	OP_VINPUT_EVENT         = WIND_OP_BASE + 0xB9,
 	OP_VINPUT_ACTIVE        = WIND_OP_BASE + 0xBA,
+	/* 陀螺仪侧信道对抗（socket sendmsg 改写） */
+	OP_GYRO_SCK_START       = WIND_OP_BASE + 0xC0,
+	OP_GYRO_SCK_STOP        = WIND_OP_BASE + 0xC1,
+	OP_GYRO_SCK_CFG         = WIND_OP_BASE + 0xC2,
+	OP_GYRO_SCK_STAT        = WIND_OP_BASE + 0xC3,
 };
 enum READ_MODE
 {
@@ -406,5 +411,26 @@ typedef struct _VINPUT_REQUEST
 	int32_t  touching;
 	int32_t  pad;
 } VINPUT_REQUEST, *PVINPUT_REQUEST;
+
+
+typedef struct _GYRO_SCK_CFG
+{
+	int32_t  enable;
+	int32_t  silence;
+	int32_t  sx, sy, sz;
+	int32_t  ox, oy, oz;
+	uint32_t tgid;
+} GYRO_SCK_CFG, *PGYRO_SCK_CFG;
+
+typedef struct _GYRO_SCK_STAT
+{
+	int32_t  on;
+	uint32_t tgid;
+	uint64_t calls;
+	uint64_t events;
+	uint64_t rewritten;
+	int32_t  last_err;
+	int32_t  pad;
+} GYRO_SCK_STAT, *PGYRO_SCK_STAT;
 
 #endif

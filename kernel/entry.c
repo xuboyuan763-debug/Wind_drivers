@@ -26,6 +26,7 @@
 #include "etmdbg.h"
 #include "ghost.h"
 #include "vinput.h"
+#include "gyro_sck.h"
 #include "ipibp.h"
 #include "paras.h"
 #include "clonebp.h"
@@ -638,6 +639,44 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 	}
 	case OP_VINPUT_ACTIVE:
 		return wind_vinput_active();
+	case OP_GYRO_SCK_START:
+		return wind_gyro_sck_start();
+	case OP_GYRO_SCK_STOP:
+		wind_gyro_sck_stop();
+		return 0;
+	case OP_GYRO_SCK_CFG: {
+		GYRO_SCK_CFG *q = (GYRO_SCK_CFG *)arg;
+
+		if (!q)
+			return -EINVAL;
+		{
+			struct wind_gyro_cfg c;
+
+			memset(&c, 0, sizeof(c));
+			c.enable = q->enable;
+			c.silence = q->silence;
+			c.sx = q->sx; c.sy = q->sy; c.sz = q->sz;
+			c.ox = q->ox; c.oy = q->oy; c.oz = q->oz;
+			c.tgid = q->tgid;
+			wind_gyro_sck_set_cfg(&c);
+		}
+		return 0;
+	}
+	case OP_GYRO_SCK_STAT: {
+		GYRO_SCK_STAT *out = (GYRO_SCK_STAT *)arg;
+		struct wind_gyro_stat st;
+
+		if (!out)
+			return -EINVAL;
+		wind_gyro_sck_get_stat(&st);
+		out->on = st.on;
+		out->tgid = st.tgid;
+		out->calls = st.calls;
+		out->events = st.events;
+		out->rewritten = st.rewritten;
+		out->last_err = st.last_err;
+		return 0;
+	}
 	case OP_IPIBP:
 		return ipibp_control((void __user *)arg);
 	case OP_UXN:
@@ -818,6 +857,7 @@ static void __exit driver_unload(void)
 	ace_exit();
 	printk("[+] wind: -ace\n");
 	ipibp_exit();
+	wind_gyro_sck_stop();
 	wind_etm_exit();
 	(void)wind_ghost_exit_all();
 	ks_api_exit();
