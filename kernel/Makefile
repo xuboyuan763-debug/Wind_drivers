@@ -21,7 +21,7 @@ wind-y += rthook.o
 WIND_FULL_EMU ?= 0
 
 # 从 lsnbm/Linux-android-arm64 移植的模块
-wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o ghost.o vinput.o
+wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o ghost.o vinput.o atomics.o
 
 # ETMDBG 依赖 ext/arm64_reg.h（内含 Q 寄存器汇编），
 # 与完整模拟器同一开关：默认用空实现
@@ -38,6 +38,8 @@ ext_objs := ext/arm64_decode/arm64_decode.o \
             ext/arm64_decode/arm64_decode_ldst.o \
             ext/arm64_decode/arm64_decode_register.o \
             ext/arm64_decode/arm64_decode_simd.o \
+            ext/arm64_decode/arm64_decode_sme.o \
+            ext/arm64_decode/arm64_decode_sve.o \
             ext/arm64_emulate/emulate_inst.o \
             ext/arm64_emulate/arm64_emulate_branch.o \
             ext/arm64_emulate/arm64_emulate_immediate.o \

@@ -10,6 +10,7 @@
 #include <linux/version.h>
 
 #include "inlinehook.h"
+#include "resolve.h"
 #include "memory.h"
 
 /*
@@ -18,29 +19,68 @@
  *   >= 4.20 : module_alloc / module_memfree
  *   <  4.20 : module_alloc / vfree（4.19 配对释放就是 vfree）
  */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 10, 0)
-#include <linux/execmem.h>
-#define WIND_EXEC_ALLOC(sz)	execmem_alloc(EXECMEM_MODULE_TEXT, (sz))
-#define WIND_EXEC_FREE(p)	execmem_free(p)
-#elif LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0)
-#define WIND_EXEC_ALLOC(sz)	module_alloc(sz)
-#define WIND_EXEC_FREE(p)	module_memfree(p)
-#else
-#define WIND_EXEC_ALLOC(sz)	module_alloc(sz)
-#define WIND_EXEC_FREE(p)	vfree(p)
-#endif
-
-#define IH_STUB_LEN	16
-#define IH_SAVE_INSNS	4
-
-static struct wind_ih_hook *g_hooks;
-static DEFINE_MUTEX(g_ih_lock);
-
 /*
- * 不再用 stop_machine：5.10 前后它的参数个数不同（3 参数 / 2 参数），
- * 跨版本必然踩坑。改写走 wind_patch_kernel_text（内部做物理映射），
- * 之后 on_each_cpu 让各核刷一次 icache，效果等价且不依赖版本签名。
+ * module_alloc / module_memfree 都**没有 EXPORT_SYMBOL**，
+ * 直接引用会在 insmod 时报 Unknown symbol（6.6 / 5.10 真机均如此）。
+ * 因此统一用 kallsyms 在运行时解析；解析不到就退回
+ * vzalloc + 置可执行（set_memory_x 走 kallsyms，同样可能未导出）。
  */
+typedef void *(*wind_alloc_fn)(unsigned long);
+typedef void  (*wind_free_fn)(void *);
+typedef int   (*wind_setx_fn)(unsigned long, int);
+
+static wind_alloc_fn g_mod_alloc;
+static wind_free_fn  g_mod_free;
+static wind_setx_fn  g_set_mem_x;
+
+static void *wind_exec_alloc(unsigned long size)
+{
+	void *p;
+
+	if (!g_mod_alloc) {
+		long v = wind_resolve_sym("module_alloc");
+
+		if (v)
+			g_mod_alloc = (wind_alloc_fn)v;
+	}
+	if (g_mod_alloc) {
+		p = g_mod_alloc(size);
+		if (p)
+			return p;
+	}
+
+	/* 兜底：vmalloc 的页默认不可执行，需要显式置 X */
+	p = vzalloc(size);
+	if (!p)
+		return NULL;
+	if (!g_set_mem_x) {
+		long v = wind_resolve_sym("set_memory_x");
+
+		if (v)
+			g_set_mem_x = (wind_setx_fn)v;
+	}
+	if (g_set_mem_x && g_set_mem_x((unsigned long)p, (int)(size >> PAGE_SHIFT)) == 0)
+		return p;
+	vfree(p);
+	return NULL;
+}
+
+static void wind_exec_free(void *p)
+{
+	if (!p)
+		return;
+	if (!g_mod_free) {
+		long v = wind_resolve_sym("module_memfree");
+
+		if (v)
+			g_mod_free = (wind_free_fn)v;
+	}
+	if (g_mod_free)
+		g_mod_free(p);
+	else
+		vfree(p);
+}
+
 static void ih_flush_cpu(void *info)
 {
 	unsigned long addr = (unsigned long)info;
@@ -91,7 +131,7 @@ struct wind_ih_hook *wind_ih_install(unsigned long target, unsigned long replace
 	 * （3 参 → 2 参），跨版本签名不一致；module_alloc 各版本都可用，
 	 * 且返回的就是可执行映射。
 	 */
-	h->tramp = (unsigned long)WIND_EXEC_ALLOC(PAGE_SIZE);
+	h->tramp = (unsigned long)wind_exec_alloc(PAGE_SIZE);
 	if (!h->tramp) {
 		kfree(h);
 		return NULL;
@@ -110,7 +150,7 @@ struct wind_ih_hook *wind_ih_install(unsigned long target, unsigned long replace
 	r = ih_patch(target, stub, IH_STUB_LEN);
 	if (r) {
 		mutex_unlock(&g_ih_lock);
-		WIND_EXEC_FREE((void *)h->tramp);
+		wind_exec_free((void *)h->tramp);
 		kfree(h);
 		return NULL;
 	}
@@ -153,7 +193,7 @@ void wind_ih_remove(struct wind_ih_hook *hook)
 	mutex_unlock(&g_ih_lock);
 
 	if (hook->tramp)
-		WIND_EXEC_FREE((void *)hook->tramp);
+		wind_exec_free((void *)hook->tramp);
 	kfree(hook);
 }
 
@@ -170,7 +210,7 @@ void wind_ih_remove_all(void)
 		n = h->next;
 		ih_patch(h->target, h->saved, IH_SAVE_INSNS * 4);
 		if (h->tramp)
-			WIND_EXEC_FREE((void *)h->tramp);
+			wind_exec_free((void *)h->tramp);
 		kfree(h);
 		h = n;
 	}

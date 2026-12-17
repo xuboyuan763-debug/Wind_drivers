@@ -53,18 +53,31 @@ unsigned long wind_resolve_sym_each(const char *const *names, int n)
 int wind_module_base_by_name(const char *name, unsigned long *base,
 			     unsigned long *size)
 {
-	if (!name)
-		return -EINVAL;
-
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
 	/*
-	 * 6.6 起（含 Android 分支）struct module 改用 mem[] 布局，没有 core_layout，
-	 * 这里直接返回不支持；调用方应改用进程侧扫描。
+	 * find_module 没有 EXPORT_SYMBOL，直接引用会让 insmod 报未知符号。
+	 * 这里用 kallsyms 解析函数指针；6.6+ 的 struct module 布局也变了，
+	 * 拿到结构体后只读 base/size 两个与布局无关的字段不可靠，
+	 * 因此 6.6 及以上统一返回不支持，调用方改走进程侧扫描。
 	 */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 6, 0)
+	(void)name; (void)base; (void)size;
 	return -EOPNOTSUPP;
 #else
-	struct module *m = find_module(name);
+	typedef struct module *(*find_module_fn)(const char *);
 
+	static find_module_fn fn;
+	struct module *m;
+
+	if (!name)
+		return -EINVAL;
+	if (!fn) {
+		long v = wind_resolve_sym("find_module");
+
+		if (!v)
+			return -EOPNOTSUPP;
+		fn = (find_module_fn)v;
+	}
+	m = fn(name);
 	if (!m)
 		return -ENOENT;
 	if (base)
