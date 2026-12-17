@@ -14,12 +14,6 @@
 #include "memory.h"
 
 /*
- * 可执行内存分配器跨版本差异：
- *   >= 6.10 : module_alloc 已被 execmem API 取代
- *   >= 4.20 : module_alloc / module_memfree
- *   <  4.20 : module_alloc / vfree（4.19 配对释放就是 vfree）
- */
-/*
  * module_alloc / module_memfree 都**没有 EXPORT_SYMBOL**，
  * 直接引用会在 insmod 时报 Unknown symbol（6.6 / 5.10 真机均如此）。
  * 因此统一用 kallsyms 在运行时解析；解析不到就退回
@@ -32,6 +26,12 @@ typedef int   (*wind_setx_fn)(unsigned long, int);
 static wind_alloc_fn g_mod_alloc;
 static wind_free_fn  g_mod_free;
 static wind_setx_fn  g_set_mem_x;
+
+#define IH_STUB_LEN	16	/* 绝对跳转桩：ldr x16,#8 ; br x16 ; .quad */
+#define IH_SAVE_INSNS	4	/* trampoline 里重放的原指令条数 */
+
+static struct wind_ih_hook *g_hooks;
+static DEFINE_MUTEX(g_ih_lock);
 
 static void *wind_exec_alloc(unsigned long size)
 {
@@ -125,12 +125,7 @@ struct wind_ih_hook *wind_ih_install(unsigned long target, unsigned long replace
 	h->target = target;
 	h->replace = replace;
 
-	/*
-	 * trampoline：可执行内存，前 16 字节重放原指令，后面跳回。
-	 * 用 module_alloc 而不是 __vmalloc：后者在 6.x 去掉了 prot 参数
-	 * （3 参 → 2 参），跨版本签名不一致；module_alloc 各版本都可用，
-	 * 且返回的就是可执行映射。
-	 */
+	/* trampoline：可执行内存，前 16 字节重放原指令，后面跳回 */
 	h->tramp = (unsigned long)wind_exec_alloc(PAGE_SIZE);
 	if (!h->tramp) {
 		kfree(h);
