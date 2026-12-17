@@ -11,6 +11,8 @@
 #include "comm.h"
 #include "hookch.h"
 #include "rthook.h"
+#include "brkbp.h"
+#include "vten.h"
 
 /*
  * rt 跳板引擎开关：该引擎的透传路径还没补 trampoline（详见

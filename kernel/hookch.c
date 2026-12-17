@@ -333,77 +333,8 @@ static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
 	return 0;
 }
 
-static int inline_patch(unsigned long addr, const void *buf, size_t len)
-{
-	int r = wind_patch_kernel_text(addr, buf, len);
 
-	if (r) {
-		hook_log(PFX "patch(text) 失败 %d, 改用直接置页可写\n", r);
-		r = forcerw_patch(addr, buf, len);
-	}
-	return r;
-}
 
-static int inline_install(unsigned long target)
-{
-	u8 stub[16];
-	u8 tramp[32];
-	unsigned long shim = (unsigned long)wind_hook_shim;
-	unsigned long back = target + 16;
-	int i, ret;
-
-	if (!target)
-		return -EINVAL;
-	memcpy(g_saved, (const void *)target, sizeof(g_saved));
-
-	memset(tramp, 0, sizeof(tramp));
-	memcpy(tramp, g_saved, sizeof(g_saved));
-	memcpy(&tramp[16], &back, sizeof(back));
-
-	ret = wind_patch_kernel_text((unsigned long)wind_hook_tramp, tramp, 16);
-	if (ret)
-		return ret;
-	ret = wind_patch_kernel_text((unsigned long)wind_hook_tramp + 16, &back,
-				     sizeof(back));
-	if (ret)
-		return ret;
-
-	memset(stub, 0, sizeof(stub));
-	{
-		u32 insn[2];
-		insn[0] = 0x58000000u | (0x10u << 5) | 0x2;
-		insn[1] = 0xd61f0000u | ((u32)16 << 5);
-		memcpy(stub, insn, 8);
-		memcpy(stub + 8, &shim, 8);
-	}
-	ret = inline_patch(target, stub, sizeof(stub));
-	if (ret)
-		return ret;
-	{
-		u8 back_bytes[16];
-
-		memcpy(back_bytes, (const void *)target, sizeof(back_bytes));
-		if (memcmp(back_bytes, stub, sizeof(stub))) {
-			hook_log(PFX "内联回读校验失败, 撤销补丁\n");
-			inline_patch(target, g_saved, sizeof(g_saved));
-			return -EIO;
-		}
-	}
-
-	for (i = 0; i < 4; i++)
-		hook_log(PFX "saved[%d]=0x%lx\n", i, g_saved[i]);
-	g_inline = true;
-	g_engine = "inline";
-	return 0;
-}
-
-static void inline_remove(void)
-{
-	if (!g_inline || !g_target)
-		return;
-	inline_patch(g_target, g_saved, sizeof(g_saved));
-	g_inline = false;
-}
 
 /*
  * 表项处理函数：纯 C，不做任何汇编 literal 池重定位
@@ -446,8 +377,7 @@ static int table_install(void)
 	}
 	wind_table_orig = g_sct_orig;
 
-	r = inline_patch(slot, &shim, sizeof(shim));
-	if (r) {
+	r =	if (r) {
 		hook_log(PFX "改写 sys_call_table 失败 %d\n", r);
 		return r;
 	}
@@ -459,7 +389,6 @@ static void table_remove(void)
 {
 	if (!g_sct_slot || !g_sct_orig)
 		return;
-	inline_patch(g_sct_slot, &g_sct_orig, sizeof(g_sct_orig));
 	g_sct_slot = 0;
 }
 
@@ -615,11 +544,6 @@ int wind_hook_install(void)
 		wind_hook_stage("table-fail");
 	}
 	if (hook_engine != 1 && hook_engine != 3 && target) {
-		if (inline_install(target) == 0) {
-			strscpy(g_chan_engine, "inline", sizeof(g_chan_engine));
-			hook_log(PFX "内联 ioctl hook 就绪 (fd=0x%x)\n", WIND_CHAN_FD);
-			return 0;
-		}
 		if (!READ_ONCE(hook_kprobe_fb)) {
 			hook_log(PFX "内联 hook 失败, 且未开启 kprobe 兜底(hook_kprobe_fb=1)\n");
 			WRITE_ONCE(g_on, false);
@@ -658,7 +582,6 @@ void wind_hook_remove(void)
 	synchronize_rcu();
 	rthook_remove_ioctl();
 	table_remove();
-	inline_remove();
 	if (g_krp.kp.addr) {
 		unregister_kretprobe(&g_krp);
 		g_krp.kp.addr = NULL;

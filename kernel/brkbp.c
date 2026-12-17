@@ -1,0 +1,219 @@
+#include <linux/module.h>
+#include <linux/kernel.h>
+#include <linux/slab.h>
+#include <linux/sched.h>
+#include <linux/sched/mm.h>
+#include <linux/mm.h>
+#include <linux/uaccess.h>
+#include <linux/ptrace.h>
+#include <asm/ptrace.h>
+#include <asm/esr.h>
+
+#include "brkbp.h"
+#include "resolve.h"
+#include "el0t.h"
+#include "vten.h"
+
+#define BRK_MAX_POINTS 32
+
+static struct wind_brk_point g_bp[BRK_MAX_POINTS];
+static DEFINE_MUTEX(g_bp_lock);
+static int g_handler_on;
+
+static u32 brk_insn(u32 imm)
+{
+	return 0xD4200000u | ((imm & 0xffff) << 5);
+}
+
+static int bp_write(struct task_struct *task, u64 va, const void *buf, int len)
+{
+	return access_process_vm(task, (unsigned long)va, (void *)buf, len,
+				 FOLL_FORCE | FOLL_WRITE);
+}
+
+static int bp_read(struct task_struct *task, u64 va, void *buf, int len)
+{
+	return access_process_vm(task, (unsigned long)va, buf, len, 0);
+}
+
+static struct wind_brk_point *bp_find(pid_t tgid, u64 va)
+{
+	int i;
+
+	for (i = 0; i < BRK_MAX_POINTS; i++) {
+		if (g_bp[i].used && g_bp[i].tgid == tgid && g_bp[i].va == va)
+			return &g_bp[i];
+	}
+	return NULL;
+}
+
+int wind_brk_arm(pid_t tgid, u64 va, u32 imm)
+{
+	struct wind_brk_point *p = NULL;
+	struct mm_struct *mm;
+	struct task_struct *task = NULL;
+	u32 orig, patch;
+	int i, r;
+
+	mm = wind_get_mm_by_tgid(tgid, &task);
+	if (!mm)
+		return -ESRCH;
+
+	mutex_lock(&g_bp_lock);
+	if (bp_find(tgid, va)) {
+		mutex_unlock(&g_bp_lock);
+		wind_put_task(task);
+		mmput(mm);
+		return -EEXIST;
+	}
+	for (i = 0; i < BRK_MAX_POINTS; i++) {
+		if (!g_bp[i].used) {
+			p = &g_bp[i];
+			break;
+		}
+	}
+	if (!p) {
+		mutex_unlock(&g_bp_lock);
+		wind_put_task(task);
+		mmput(mm);
+		return -ENOSPC;
+	}
+
+	r = bp_read(task, va, &orig, 4);
+	if (r != 4) {
+		mutex_unlock(&g_bp_lock);
+		wind_put_task(task);
+		mmput(mm);
+		return -EFAULT;
+	}
+	patch = brk_insn(imm);
+	r = bp_write(task, va, &patch, 4);
+	if (r != 4) {
+		mutex_unlock(&g_bp_lock);
+		wind_put_task(task);
+		mmput(mm);
+		return -EFAULT;
+	}
+
+	p->used = 1;
+	p->tgid = tgid;
+	p->va = va;
+	p->orig = orig;
+	p->imm = imm & 0xffff;
+	mutex_unlock(&g_bp_lock);
+
+	wind_put_task(task);
+	mmput(mm);
+	return 0;
+}
+
+int wind_brk_disarm(pid_t tgid, u64 va)
+{
+	struct wind_brk_point *p;
+	struct mm_struct *mm;
+	struct task_struct *task = NULL;
+	int r = -ENOENT;
+
+	mm = wind_get_mm_by_tgid(tgid, &task);
+	if (!mm)
+		return -ESRCH;
+
+	mutex_lock(&g_bp_lock);
+	p = bp_find(tgid, va);
+	if (p) {
+		if (bp_write(task, va, &p->orig, 4) == 4) {
+			memset(p, 0, sizeof(*p));
+			r = 0;
+		} else {
+			r = -EFAULT;
+		}
+	}
+	mutex_unlock(&g_bp_lock);
+
+	wind_put_task(task);
+	mmput(mm);
+	return r;
+}
+
+int wind_brk_clear_all(void)
+{
+	struct task_struct *task = NULL;
+	struct mm_struct *mm;
+	int i, n = 0;
+
+	mutex_lock(&g_bp_lock);
+	for (i = 0; i < BRK_MAX_POINTS; i++) {
+		if (!g_bp[i].used)
+			continue;
+		mm = wind_get_mm_by_tgid(g_bp[i].tgid, &task);
+		if (mm) {
+			if (bp_write(task, g_bp[i].va, &g_bp[i].orig, 4) == 4)
+				n++;
+			wind_put_task(task);
+			mmput(mm);
+		}
+		memset(&g_bp[i], 0, sizeof(g_bp[i]));
+	}
+	mutex_unlock(&g_bp_lock);
+	return n;
+}
+
+int wind_brk_count(void)
+{
+	int i, n = 0;
+
+	mutex_lock(&g_bp_lock);
+	for (i = 0; i < BRK_MAX_POINTS; i++)
+		if (g_bp[i].used)
+			n++;
+	mutex_unlock(&g_bp_lock);
+	return n;
+}
+
+static int brk_dispatch(struct pt_regs *regs)
+{
+	u64 esr = (u64)regs->regs[0];
+	unsigned long pc = regs->pc;
+	u32 imm;
+	pid_t tgid = current->tgid;
+	int i;
+
+	if (ESR_ELx_EC(esr) != ESR_ELx_EC_BRK64)
+		return 0;
+
+	imm = (u32)((esr >> ESR_ELx_ISS2_SHIFT) & 0xffff);
+	mutex_lock(&g_bp_lock);
+	for (i = 0; i < BRK_MAX_POINTS; i++) {
+		if (g_bp[i].used && g_bp[i].tgid == tgid &&
+		    g_bp[i].va == (u64)(pc & ~3UL) && g_bp[i].imm == imm) {
+			regs->pc = pc + 4;
+			mutex_unlock(&g_bp_lock);
+			return 1;
+		}
+	}
+	mutex_unlock(&g_bp_lock);
+	return 0;
+}
+
+int wind_brk_handler_init(void)
+{
+	int r;
+
+	if (g_handler_on)
+		return 0;
+	r = wind_el0t_register("brkbp", brk_dispatch);
+	if (r)
+		return r;
+	r = wind_el0vten_disable();
+	g_handler_on = 1;
+	return r;
+}
+
+void wind_brk_handler_exit(void)
+{
+	if (!g_handler_on)
+		return;
+	wind_el0t_unregister("brkbp");
+	wind_el0vten_restore();
+	g_handler_on = 0;
+}
