@@ -19,6 +19,7 @@
 #include "sym.h"
 #include "lic_core.h"
 #include "hookch.h"
+#include "resolve.h"
 #include "rthook.h"
 
 /*
@@ -95,7 +96,11 @@ module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine,
 	"3=改写 sys_call_table(默认,最彻底) 1=仅kretprobe 2=仅内联 0=表->内联->kprobe");
 
-static int hook_kprobe_fb = 1;
+/*
+ * 默认关：kretprobe 会在函数入口改内核文本，带 Gunyah(EL2) 的机器会
+ * 触发 EL2 故障直接重启。需要时显式 hook_kprobe_fb=1 打开。
+ */
+static int hook_kprobe_fb = 0;
 module_param(hook_kprobe_fb, int, 0644);
 MODULE_PARM_DESC(hook_kprobe_fb,
 	"1=内联失败自动回退 kretprobe(默认, 保证能连; 会有掉帧) 0=不回退");
@@ -553,27 +558,35 @@ int wind_hook_install(void)
 		target = wind_kallsyms_lookup_name("sys_ioctl");
 
 	if (!target) {
-		/* GKI 上 kallsyms_lookup_name 常常不可用：用一次性 kprobe 取地址 */
+		/*
+		 * 不用一次性 kprobe 兜底：register_kprobe 会往目标函数首字节写 BRK，
+		 * 属于改内核文本；在 Gunyah(EL2) 机器上会触发 EL2 故障直接重启。
+		 * 改成读 /proc/kallsyms（纯只读）。
+		 */
 		static const char *const probe_syms[] = {
 			"__arm64_sys_ioctl.cfi_jt",
 			"__arm64_sys_ioctl",
 			"__se_sys_ioctl",
 			"sys_ioctl",
 		};
-		struct kprobe kp;
 		int i;
 
 		for (i = 0; i < ARRAY_SIZE(probe_syms); i++) {
-			memset(&kp, 0, sizeof(kp));
-			kp.symbol_name = probe_syms[i];
-			if (register_kprobe(&kp) == 0) {
-				target = (unsigned long)kp.addr;
-				unregister_kprobe(&kp);
-				hook_log(PFX "kprobe 取到 %s=%lx\n", probe_syms[i], target);
+			target = wind_kallsyms_file_lookup(probe_syms[i]);
+			if (target) {
+				hook_log(PFX "kallsyms 取到 %s=%lx\n", probe_syms[i], target);
 				break;
 			}
 		}
 	}
+	if (!target) {
+		/* 取不到就明确退出，绝不尝试任何"补救"手段 */
+		strscpy(g_chan_engine, "off(no-sym)", sizeof(g_chan_engine));
+		hook_log(PFX "取不到 ioctl 入口，放弃装 hook\n");
+		wind_hook_stage("no-sym");
+		return -ENOENT;
+	}
+
 	g_target = target;
 
 	WRITE_ONCE(g_on, true);

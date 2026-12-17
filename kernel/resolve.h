@@ -15,6 +15,7 @@
 #include <linux/mm_types.h>
 
 unsigned long wind_resolve_sym(const char *name);
+unsigned long wind_kallsyms_file_lookup(const char *name);
 unsigned long wind_resolve_sym_each(const char *const *names, int n);
 
 /* 按模块名查基址与大小，成功返回 0 */
