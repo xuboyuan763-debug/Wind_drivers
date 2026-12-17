@@ -11,6 +11,15 @@
  * 顺序一致性、自然对齐。只在我们自己的模块里生效，不覆盖内核。
  */
 
+#define WIND_ATOMIC_DECL(sz, type)					\
+	type __atomic_load_##sz(const type *ptr, int memorder);		\
+	void __atomic_store_##sz(type *ptr, type val, int memorder);
+
+WIND_ATOMIC_DECL(1, u8)
+WIND_ATOMIC_DECL(2, u16)
+WIND_ATOMIC_DECL(4, u32)
+WIND_ATOMIC_DECL(8, u64)
+
 #define WIND_ATOMIC_IMPL(sz, type)					\
 	type __atomic_load_##sz(const type *ptr, int memorder)		\
 	{								\

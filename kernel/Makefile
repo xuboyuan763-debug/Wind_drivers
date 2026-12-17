@@ -63,6 +63,8 @@ ccflags-y += -DWIND_USE_FULL_EMULATOR
 # （clang-14 措辞不同但同样是拒绝。）
 # 因此 -march 只保留合法的架构基线，具体特性统一用 -Xclang -target-feature
 # 打开：这条路径不经过 -march 的扩展名解析，clang 12/14/17/19/21 均可用。
+# 名称一律用 -target-feature 的 +xxx 形式（合法且不会触发
+# "not a recognized feature"）；-march 只保留合法基线。
 ccflags-y += -march=armv8.5-a
 ccflags-y += -Xclang -target-feature -Xclang +fullfp16
 ccflags-y += -Xclang -target-feature -Xclang +fp16fml
@@ -81,11 +83,11 @@ endif
 # 打开模拟器时必须去掉 -mgeneral-regs-only（它禁止 Q0-Q31），
 # 这里用 make 层面剥离，作用于本模块全部目标文件
 KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
-# clang 把 -mgeneral-regs-only 落成目标特性 +general-regs-only，
-# 该特性会写进 bitcode；LTO 合并时仍生效，导致 ld.lld 阶段报
-# "couldn't allocate register for constraint 'w'"。
-# 这里显式关闭该特性，覆盖 kbuild 传进来的设置。
-ccflags-y += -Xclang -target-feature -Xclang -general-regs-only
+# clang 把 -mgeneral-regs-only 落成目标特性写进 bitcode，
+# LTO 合并时仍生效，会让 ld.lld 报 constraint 'w' 无法分配。
+# 取反拼法并非所有 clang 版本都认，用 cc-option 探测：
+# 支持就加，不支持就静默跳过（避免 "not a recognized feature" 刷屏）。
+ccflags-y += $(call cc-option,-mno-general-regs-only,)
 wind-y += $(ext_objs)
 endif
 
