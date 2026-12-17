@@ -128,12 +128,12 @@ void wind_put_task(struct task_struct *t)
 
 /* kernel_read 在 4.14 前后签名不同 */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
-static inline ssize_t wind_kernel_read(struct file *f, void *buf, size_t len, loff_t *pos)
+static inline ssize_t wkr_read(struct file *f, void *buf, size_t len, loff_t *pos)
 {
 	return kernel_read(f, buf, len, pos);
 }
 #else
-static inline ssize_t wind_kernel_read(struct file *f, void *buf, size_t len, loff_t *pos)
+static inline ssize_t wkr_read(struct file *f, void *buf, size_t len, loff_t *pos)
 {
 	return kernel_read(f, *pos, buf, len);
 }
@@ -166,7 +166,7 @@ unsigned long wind_kallsyms_file_lookup(const char *name)
 	{
 		size_t used = 0;
 
-		while ((n = wind_kernel_read(f, buf + used, PAGE_SIZE - 1 - used, &pos)) > 0) {
+		while ((n = wkr_read(f, buf + used, PAGE_SIZE - 1 - used, &pos)) > 0) {
 			char *line, *next;
 
 			used += (size_t)n;
