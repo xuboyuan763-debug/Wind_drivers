@@ -21,16 +21,6 @@ enum OPERATIONS
 	OP_KGSL_HIDE    = WIND_OP_BASE + 0x0E,
 	OP_KGSL_HOOK    = WIND_OP_BASE + 0x0F,
 	OP_STATS              = WIND_OP_BASE + 0x33,
-	OP_CLONEBP_SET          = WIND_OP_BASE + 0x40,
-	OP_CLONEBP_REMOVE       = WIND_OP_BASE + 0x41,
-	OP_CLONEBP_GET_CONFIG   = WIND_OP_BASE + 0x42,
-	OP_CLONEBP_GET_RECORDS  = WIND_OP_BASE + 0x43,
-	OP_CLONEBP_SET_RECORD   = WIND_OP_BASE + 0x44,
-	OP_CLONEBP_CLEAR_RECORDS= WIND_OP_BASE + 0x45,
-	OP_CLONEBP_REFRESH      = WIND_OP_BASE + 0x46,
-	OP_CLONEBP_TIMING       = WIND_OP_BASE + 0x47,
-	OP_CLONEBP_DEL          = WIND_OP_BASE + 0x48,
-	OP_CLONEBP_REARM        = WIND_OP_BASE + 0x49,
 	OP_ACE_SET              = WIND_OP_BASE + 0x50,
 	OP_ACE_QUERY            = WIND_OP_BASE + 0x51,
 	OP_PAGE_HOOK            = WIND_OP_BASE + 0x57,
@@ -60,10 +50,6 @@ enum OPERATIONS
 	OP_PT_CLEAR             = WIND_OP_BASE + 0x92,
 	OP_PT_QUERY             = WIND_OP_BASE + 0x93,
 	/* ETMDBG（硬件追踪，TRBE）：不改页表也不改调试寄存器 */
-	OP_ETM_START            = WIND_OP_BASE + 0xA0,
-	OP_ETM_STOP             = WIND_OP_BASE + 0xA1,
-	OP_ETM_READ             = WIND_OP_BASE + 0xA2,
-	OP_ETM_STAT             = WIND_OP_BASE + 0xA3,
 	/* 影子页迁移 */
 	OP_GHOST_RESERVE        = WIND_OP_BASE + 0xB0,
 	OP_GHOST_WRITE          = WIND_OP_BASE + 0xB1,
@@ -123,110 +109,9 @@ typedef struct _WIND_NL_MSG
 	uint64_t arg;
 	int64_t  result;
 } WIND_NL_MSG, *PWIND_NL_MSG;
-#define CLONEBP_MAX_POINTS   16
-#define CLONEBP_RECORD_MAX   256
-typedef struct _CLONEBP_TIMING_CONFIG
-{
-	uint32_t mode;
-	uint32_t target_ns;
-	uint32_t jitter_ns;
-	uint32_t bailout_max;
-	uint64_t cost_ns;
-	uint64_t pad_ns;
-	uint64_t evt_cnt;
-	uint32_t reserved[2];
-} CLONEBP_TIMING_CONFIG, *PCLONEBP_TIMING_CONFIG;
-#define CLONEBP_MAX_PAGES    64
-#define CLONEBP_PATCH_MAX    16
-#define CLONEBP_REG_MAX      8
-#define CLONEBP_FREG_MAX     8
-#define CLONEBP_BRK_IMM_BASE 0x1000
 #define FREG_WIDTH_S  0
 #define FREG_WIDTH_D  1
 #define FREG_WIDTH_Q  2
-#define CLONEBP_MODE_LOG     0
-#define CLONEBP_MODE_REWRITE 1
-#define CLONEBP_F_ONESHOT    0x1
-#define CLONEBP_F_KEEP_ORIG  0x2
-#define CLONEBP_F_NO_FLUSH   0x4
-enum CLONEBP_STAT_IDX
-{
-	CLONEBP_ST_IFAULT_IN = 0,
-	CLONEBP_ST_DFAULT_IN = 1,
-	CLONEBP_ST_BRK_HIT   = 2,
-	CLONEBP_ST_TLB_FLUSH = 3,
-	CLONEBP_ST_CLONE_OK  = 4,
-	CLONEBP_ST_CLONE_FAIL= 5,
-	CLONEBP_ST_MAX       = 6,
-};
-typedef struct _CLONEBP_POINT_CONFIG
-{
-	uint64_t addr;
-	uint32_t mode;
-	uint32_t reg_base;
-	uint32_t reg_mask;
-	uint32_t flags;
-	uint64_t reg_val[CLONEBP_REG_MAX];
-	uint32_t imm;
-	uint32_t patch_len;
-	uint8_t  patch[CLONEBP_PATCH_MAX];
-	uint32_t freg_base;
-	uint32_t freg_mask;
-	uint32_t freg_val[CLONEBP_FREG_MAX];
-	uint32_t freg_width;
-	uint64_t freg_val64[CLONEBP_FREG_MAX];
-	uint64_t freg_val64_hi[CLONEBP_FREG_MAX];
-	uint32_t fpcr_mask;
-	uint32_t fpcr_val;
-	uint64_t tpidrro_val;
-	uint64_t tpidrro_mask;
-} CLONEBP_POINT_CONFIG, *PCLONEBP_POINT_CONFIG;
-typedef struct _CLONEBP_SET_REQUEST
-{
-	uint32_t pid;
-	uint32_t point_count;
-	CLONEBP_POINT_CONFIG points[];
-} CLONEBP_SET_REQUEST, *PCLONEBP_SET_REQUEST;
-typedef struct _CLONEBP_RECORD
-{
-	uint64_t trigger_pc;
-	uint64_t hit_addr;
-	uint32_t hits;
-	uint32_t reserved;
-	uint64_t regs[33];
-} CLONEBP_RECORD, *PCLONEBP_RECORD;
-typedef struct _CLONEBP_SLOT_REQUEST
-{
-	uint32_t pid;
-	uint32_t slot;
-} CLONEBP_SLOT_REQUEST, *PCLONEBP_SLOT_REQUEST;
-typedef struct _CLONEBP_SET_RECORD_REQUEST
-{
-	uint32_t pid;
-	uint32_t point_index;
-	CLONEBP_POINT_CONFIG point;
-} CLONEBP_SET_RECORD_REQUEST, *PCLONEBP_SET_RECORD_REQUEST;
-typedef struct _CLONEBP_CONFIG
-{
-	uint32_t active_count;
-	uint32_t shadow_pages;
-	uint64_t faults_in_i;
-	uint64_t faults_in_d;
-	uint64_t brk_hits;
-	uint64_t tlb_flushes;
-	uint64_t clone_ok;
-	uint64_t clone_fail;
-	uint32_t reserved[2];
-} CLONEBP_CONFIG, *PCLONEBP_CONFIG;
-typedef struct _CLONEBP_RECORDS_REQUEST
-{
-	uint32_t point_index;
-	uint32_t start_index;
-	uint32_t capacity;
-	uint32_t reserved;
-	CLONEBP_RECORD *records;
-	uint32_t *count_out;
-} CLONEBP_RECORDS_REQUEST, *PCLONEBP_RECORDS_REQUEST;
 #define ACE_F_MAPS     (1u << 0)
 #define ACE_F_MODS     (1u << 1)
 #define ACE_F_KSYM     (1u << 2)
@@ -363,28 +248,7 @@ typedef struct _PT_STAT
 	uint64_t last_x0;
 } PT_STAT, *PPT_STAT;
 
-typedef struct _ETM_REQUEST
-{
-	int32_t  cpu;
-	uint32_t pad;
-	uint64_t start;
-	uint64_t stop;
-	uint64_t buf;
-	uint64_t cap;
-} ETM_REQUEST, *PETM_REQUEST;
 
-typedef struct _ETM_STAT
-{
-	int32_t  active;
-	int32_t  cpu;
-	uint64_t start;
-	uint64_t stop;
-	uint64_t trace_size;
-	uint64_t last_write;
-	uint64_t last_pc;
-	int32_t  status;
-	int32_t  pad;
-} ETM_STAT, *PETM_STAT;
 
 
 /* 影子页迁移请求/状态 */

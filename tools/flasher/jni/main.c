@@ -403,23 +403,7 @@ int main(int argc, char **argv)
 		int cur = (c.transport == 2) ? 1 : 0;
 		int i, v;
 
-		section(">>>通讯方式<<<");
-		for (i = 0; i < 2; i++)
-			printf("%s(%d)%s", kTransportName[i], i, i ? "" : " ");
-		printf("\n");
-		printf(TAG " " K_YEL "选择通讯方式" K_RST " " K_DIM "[0-1] 默认:%d：" K_RST, cur);
-		fflush(stdout);
-		if (read_line(line, sizeof(line)) == 0 && line[0]) {
-			v = atoi(line);
-			if (v >= 0 && v <= 1)
-				c.transport = v + 1;
-			else
-				c.transport = cur + 1;
-		} else {
-			c.transport = cur + 1;
-		}
-		if (c.transport == 2)
-			k_dim("共享页通道：进程名需为 WD，请求页 0x2025827000");
+		c.transport = 1;
 	}
 
     c.force_load    = ask01("强制加载", 1);

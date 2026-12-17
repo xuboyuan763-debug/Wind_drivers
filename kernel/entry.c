@@ -20,7 +20,6 @@
 #include "process.h"
 #include "kgsl.h"
 #include "sym.h"
-#include "chan_shared.h"
 #include "ptedbg.h"
 #include "ghost.h"
 #include "vinput.h"
@@ -38,6 +37,7 @@
 #include "ipibp.h"
 #include "paras.h"
 #include "pagehook.h"
+#include "hookch.h"
 #include "sharemem.h"
 #include "modhide.h"
 #include "api.h"
@@ -602,6 +602,14 @@ static int __init driver_entry(void)
 	 * 通道尽早建立：一旦失败就直接返回，此时还没有挂任何 kprobe/调试寄存器，
 	 * 不会留下"加载失败但残留 hook"的状态（那种状态卸载时会崩/重启）。
 	 */
+	if (init_level >= 1) {
+		ret = wind_hook_install();
+		wind_hook_stage("hook-returned");
+		if (ret) {
+			printk(KERN_ERR "wind: hook 通道失败 %d\n", ret);
+			ret = 0;
+		}
+	}
 	if (init_level >= 2) {
 		windcfg_init();
 		sharemem_module_init();
@@ -619,10 +627,6 @@ static int __init driver_entry(void)
 		return 0;
 	}
 	/* transport=2：共享页通道（不挂 hook，不依赖 CFI） */
-	if (init_level >= 1 && transport == 2) {
-		if (wind_chan_shared_start() == 0)
-			wind_hook_stage("shared-chan-ok");
-	}
 	if (init_level >= 2 && paras_host[0] && strcmp(paras_host, "off"))
 		paras_init(paras_host);
 	printk(KERN_INFO "wind: hook engine=%s state=%d strict=%d\n",
@@ -636,7 +640,6 @@ static int __init driver_entry(void)
 		 */
 		if (windcfg_hide_driver_on()) {
 			int live = wind_hook_state() ||
-				   wind_chan_shared_state() ||
 				   paras_hooks();
 
 			if (transport != 0 && live) {
@@ -654,7 +657,6 @@ static void __exit driver_unload(void)
 {
 	/*
 	 * 卸载顺序：先掐入口 → 再停线程 → 再取消回调 → 再还原现场 → 最后收自己。
-	 * 旧顺序把 wind_chan_shared_stop() 排在十几处清理之后，那两个内核线程
 	 * 会在整个拆卸过程中继续把 OP_* 分发进已经被释放的子系统，随机 panic
 	 * 或卡死在 mmap_lock 上（表现为 rmmod 卡 D 状态）。
 	 */
@@ -665,7 +667,6 @@ static void __exit driver_unload(void)
 	printk("[+] wind: -hook\n");
 	paras_exit();
 	printk("[+] wind: -paras\n");
-	wind_chan_shared_stop();     /* 停共享页两个内核线程并等它们真的退出 */
 	printk("[+] wind: -chan\n");
 	synchronize_rcu();
 
