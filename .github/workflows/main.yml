@@ -966,6 +966,31 @@ jobs:
           print('      %s' % vm[0].decode())
           PY
 
+      - name: Gate on load-time hazards (PLT32 / unresolved symbols)
+        run: |
+          KM=kernel-src/drivers/wind/wind.ko
+          echo "== 检查 R_AARCH64_PLT32（加载器不支持，会导致 unsupported RELA relocation: 311）"
+          if readelf -rW "$KM" | grep -q "R_AARCH64_PLT32"; then
+            echo "::error::产物含 PLT32 重定位，insmod 必然失败"
+            readelf -rW "$KM" | awk '$3=="R_AARCH64_PLT32"{print $5}' | sort -u | head -20
+            exit 1
+          fi
+          echo "[OK] 无 PLT32"
+
+          echo "== 检查未定义符号是否都在 Module.symvers 里"
+          SYM=kernel-src/Module.symvers
+          if [ -f "$SYM" ]; then
+            awk '{print $(NF-1)}' "$SYM" | sort -u > /tmp/ksyms.txt
+            nm -u "$KM" 2>/dev/null | awk '{print $2}' | grep -v '^__crc_' | sort -u > /tmp/und.txt
+            MISS=$(comm -23 /tmp/und.txt /tmp/ksyms.txt | head -20)
+            if [ -n "$MISS" ]; then
+              echo "::warning::以下符号内核未导出，加载会报 Unknown symbol："
+              echo "$MISS"
+            else
+              echo "[OK] 未定义符号全部可在内核导出表中找到"
+            fi
+          fi
+
       - name: Pad .gnu.linkonce.this_module (struct module slack)
         run: |
           cd kernel-src
