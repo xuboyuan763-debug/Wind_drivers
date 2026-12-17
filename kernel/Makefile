@@ -12,7 +12,7 @@ ccflags-y += -include $(src)/ext/compat_arm64.h
 
 # 单模块 wind.ko, 合并全部 .o (外部编译 make M=... modules 产出 wind.ko)
 obj-m += wind.o
-wind-y := comm.o sym.o memory.o process.o entry.o hide.o kgsl.o paras.o ace.o windcfg.o pagehook.o sharemem.o modhide.o \
+wind-y := sym.o memory.o process.o entry.o hide.o kgsl.o paras.o ace.o windcfg.o pagehook.o sharemem.o modhide.o \
           touch.o udp.o gyro.o uxn.o api.o \
           windlic.o lic_core.o hookch.o ipibp.o clonebp_6.0.o el0t.o emo_vm.o emo_blob.o
 wind-y += rthook.o
@@ -21,7 +21,8 @@ wind-y += rthook.o
 WIND_FULL_EMU ?= 0
 
 # 从 lsnbm/Linux-android-arm64 移植的模块
-wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o ghost.o vinput.o atomics.o
+wind-y += chan_shared.o inlinehook.o vmrw.o resolve.o devadapt.o ptedbg.o \
+          ghost.o vinput.o atomics.o gyro_sck.o comm.o
 
 # ETMDBG 依赖 ext/arm64_reg.h（内含 Q 寄存器汇编），
 # 与完整模拟器同一开关：默认用空实现
