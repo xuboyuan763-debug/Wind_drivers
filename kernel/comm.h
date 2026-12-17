@@ -321,9 +321,17 @@ typedef struct _SHAREMEM_REQUEST
 	uint64_t caller_address;
 	uint64_t allocated_size;
 } SHAREMEM_REQUEST, *PSHAREMEM_REQUEST;
-__attribute__((weak)) char g_wind_diag_cb[192] = "clonebp: uninit";
-__attribute__((weak)) char g_wind_diag_ph[192] = "pagehook: uninit";
-__attribute__((weak)) char g_wind_diag_sm[192] = "sharemem: uninit";
+/*
+ * 这三个诊断缓冲不要在头文件里给 weak 定义。
+ * weak 符号是可被抢占的，clang 会按 GOT 相对方式访问，
+ * 生成 R_AARCH64_ADR_GOT_PAGE(311) / LD64_GOT_LO12_NC(312)，
+ * 而模块加载器不支持 GOT 重定位：
+ *   module wind: unsupported RELA relocation: 311
+ * 改为普通 extern 声明，定义放 comm.c（每个符号只出现一次）。
+ */
+extern char g_wind_diag_cb[192];
+extern char g_wind_diag_ph[192];
+extern char g_wind_diag_sm[192];
 #define WIND_DIAG_MAX 1024
 typedef struct _PARAS_STATE
 {

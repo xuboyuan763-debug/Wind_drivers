@@ -12,7 +12,7 @@ ccflags-y += -include $(src)/ext/compat_arm64.h
 
 # 单模块 wind.ko, 合并全部 .o (外部编译 make M=... modules 产出 wind.ko)
 obj-m += wind.o
-wind-y := sym.o memory.o process.o entry.o hide.o kgsl.o paras.o ace.o windcfg.o pagehook.o sharemem.o modhide.o \
+wind-y := comm.o sym.o memory.o process.o entry.o hide.o kgsl.o paras.o ace.o windcfg.o pagehook.o sharemem.o modhide.o \
           touch.o udp.o gyro.o uxn.o api.o \
           windlic.o lic_core.o hookch.o ipibp.o clonebp_6.0.o el0t.o emo_vm.o emo_blob.o
 wind-y += rthook.o
