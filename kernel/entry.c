@@ -20,10 +20,8 @@
 #include "process.h"
 #include "kgsl.h"
 #include "sym.h"
-#include "hookch.h"
 #include "chan_shared.h"
 #include "ptedbg.h"
-#include "etmdbg.h"
 #include "ghost.h"
 #include "vinput.h"
 #include "gyro_sck.h"
@@ -39,7 +37,6 @@
 #endif
 #include "ipibp.h"
 #include "paras.h"
-#include "clonebp.h"
 #include "pagehook.h"
 #include "sharemem.h"
 #include "modhide.h"
@@ -97,7 +94,7 @@ int wind_diag_format(char *buf, size_t len)
 	u64 pr = 0, pb = 0;
 	paras_stats(&pr, &pb);
 	return snprintf(buf, len,
-			"clonebp: %s\npagehook: %s\nsharemem: %s\n"
+			"pagehook: %s\nsharemem: %s\n"
 			"hide: mode=%d probes=%d entry=%llu calls=%llu hits=%llu\n"
 			"paras: host=%s(%d) hooks=%d reqs=%llu bad=%llu\n"
 			"modhide: %d\n",
@@ -115,7 +112,6 @@ static int wind_diag_get(char *buf, const struct kernel_param *kp)
 	if (n < 0)
 		return n;
 	if ((size_t)n + 64u < PAGE_SIZE)
-		n += clonebp_last_error(buf + n, PAGE_SIZE - (size_t)n);
 	if ((size_t)n + 64u < PAGE_SIZE)
 		n += wind_xfer_last(buf + n, PAGE_SIZE - (size_t)n);
 	return n;
@@ -130,6 +126,12 @@ MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
  * 用户态 probe 直接失败 —— 表现就是“模块加载了但连不上”。
  * 现场要最小化加载时用 init_level=0/1 显式指定。
  */
+
+/* hook 通道已移除：保留同名空函数，避免 entry 里大量调用点被逐个改写 */
+static void wind_hook_stage(const char *stage) { (void)stage; }
+static const char *wind_hook_engine(void) { return "none"; }
+static int wind_hook_state(void) { return 0; }
+
 static int init_level = 3;
 module_param_named(init_level, init_level, int, 0444);
 MODULE_PARM_DESC(init_level,
@@ -306,72 +308,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return kgsl_hide_pid((pid_t)arg);
 	case OP_KGSL_HOOK:
 		return kgsl_hook_install();
-	case OP_CLONEBP_SET:
-		return clonebp_set_pid((uint32_t)0, (const void __user *)arg);
-	case OP_CLONEBP_REMOVE:
-		return clonebp_remove_all(NULL);
-	case OP_CLONEBP_GET_CONFIG:
-	{
-		CLONEBP_CONFIG cfg;
-		if (clonebp_get_config(&cfg) != 0)
-			return -EINVAL;
-		if (copy_to_user((void __user *)arg, &cfg, sizeof(cfg)) != 0)
-			return -EFAULT;
-		return 0;
-	}
-	case OP_CLONEBP_GET_RECORDS:
-	{
-		CLONEBP_RECORDS_REQUEST req;
-		CLONEBP_RECORD *recs;
-		uint32_t cnt = 0;
-		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
-			return -EFAULT;
-		if (!req.records || req.capacity == 0 || req.capacity > CLONEBP_RECORD_MAX)
-			return -EINVAL;
-		recs = kcalloc(req.capacity, sizeof(*recs), GFP_KERNEL);
-		if (!recs)
-			return -ENOMEM;
-		if (clonebp_get_records(req.point_index, req.start_index,
-					recs, req.capacity, &cnt) != 0) {
-			kfree(recs);
-			return -EINVAL;
-		}
-		if (cnt && copy_to_user((void __user *)req.records, recs,
-					cnt * sizeof(*recs))) {
-			kfree(recs);
-			return -EFAULT;
-		}
-		kfree(recs);
-		if (req.count_out && copy_to_user((void __user *)req.count_out,
-						  &cnt, sizeof(cnt)))
-			return -EFAULT;
-		return 0;
-	}
-	case OP_CLONEBP_CLEAR_RECORDS:
-		return clonebp_clear_records(NULL, (int32_t)arg);
-	case OP_CLONEBP_REFRESH:
-		return clonebp_refresh(NULL);
-	case OP_CLONEBP_SET_RECORD:
-	{
-		CLONEBP_SET_RECORD_REQUEST req;
-		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
-			return -EFAULT;
-		return clonebp_set_record(req.pid, req.point_index, &req.point);
-	}
-	case OP_CLONEBP_DEL:
-	{
-		CLONEBP_SLOT_REQUEST req;
-		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
-			return -EFAULT;
-		return clonebp_del_slot(req.pid, req.slot);
-	}
-	case OP_CLONEBP_REARM:
-	{
-		CLONEBP_SLOT_REQUEST req;
-		if (copy_from_user(&req, (void __user *)arg, sizeof(req)))
-			return -EFAULT;
-		return clonebp_rearm_slot(req.pid, req.slot);
-	}
 	case OP_ACE_SET:
 		return ace_ctrl_set((const void __user *)arg);
 	case OP_ACE_QUERY:
@@ -399,8 +335,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		if (!req.patch_buffer || !req.patch_size ||
 		    req.patch_size > PAGE_HOOK_PATCH_MAX)
 			{ wind_mmput(mm); return -EINVAL; }
-		if (clonebp_page_armed(req.address))
-			{ wind_mmput(mm); return -EBUSY; }
 		kbuf = kmalloc(req.patch_size, GFP_KERNEL);
 		if (!kbuf)
 			{ wind_mmput(mm); return -ENOMEM; }
@@ -550,103 +484,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 			return -EINVAL;
 		return wind_pt_query((struct wind_pt_stat *)st, 8);
 	}
-	case OP_ETM_START: {
-		ETM_REQUEST *q = (ETM_REQUEST *)arg;
-
-		if (!q)
-			return -EINVAL;
-		return wind_etm_start(q->cpu, q->start, q->stop);
-	}
-	case OP_ETM_STOP:
-		return wind_etm_stop();
-	case OP_ETM_READ: {
-		ETM_REQUEST *q = (ETM_REQUEST *)arg;
-		size_t n = 0;
-		int r;
-
-		if (!q || !q->buf)
-			return -EINVAL;
-		r = wind_etm_read((void __user *)q->buf, q->cap, &n);
-		return r ? r : (int)n;
-	}
-	case OP_ETM_STAT: {
-		ETM_STAT *st = (ETM_STAT *)arg;
-
-		if (!st)
-			return -EINVAL;
-		wind_etm_stat((struct wind_etm_stat *)st);
-		return 0;
-	}
-	case OP_GHOST_RESERVE: {
-		GHOST_REQUEST *q = (GHOST_REQUEST *)arg;
-		u64 base = 0;
-		int r;
-
-		if (!q)
-			return -EINVAL;
-		r = wind_ghost_reserve(q->tgid, q->size, q->near, &base);
-		if (r)
-			return r;
-		return (int)base;
-	}
-	case OP_GHOST_WRITE: {
-		GHOST_REQUEST *q = (GHOST_REQUEST *)arg;
-		u8 *kbuf;
-		int r;
-
-		if (!q || !q->buf || !q->size)
-			return -EINVAL;
-		kbuf = kmalloc(q->size, GFP_KERNEL);
-		if (!kbuf)
-			return -ENOMEM;
-		if (copy_from_user(kbuf, (void __user *)q->buf, q->size)) {
-			kfree(kbuf);
-			return -EFAULT;
-		}
-		r = wind_ghost_write(q->base, kbuf, q->size);
-		kfree(kbuf);
-		return r;
-	}
-	case OP_GHOST_INFO: {
-		GHOST_REQUEST *q = (GHOST_REQUEST *)arg;
-		GHOST_INFO *out;
-
-		if (!q || !q->buf)
-			return -EINVAL;
-		{
-			struct wind_ghost_info gi;
-
-			if (wind_ghost_info(q->tgid, &gi) != 0)
-				return -ENOENT;
-			out = (GHOST_INFO *)(uintptr_t)q->buf;
-			out->active = gi.active;
-			out->tgid = gi.tgid;
-			out->base = gi.base;
-			out->size = gi.size;
-			out->written = gi.written;
-			out->status = gi.status;
-		}
-		return 0;
-	}
-	case OP_GHOST_DESTROY: {
-		GHOST_REQUEST *q = (GHOST_REQUEST *)arg;
-
-		if (!q)
-			return -EINVAL;
-		return wind_ghost_destroy(q->tgid);
-	}
-	case OP_VINPUT_INIT: {
-		VINPUT_REQUEST *q = (VINPUT_REQUEST *)arg;
-
-		return wind_vinput_init(q ? q->slots : 0);
-	}
-	case OP_VINPUT_EVENT: {
-		VINPUT_REQUEST *q = (VINPUT_REQUEST *)arg;
-
-		if (!q)
-			return -EINVAL;
-		return wind_vinput_event(q->slot, q->x, q->y, q->touching != 0);
-	}
 	case OP_VINPUT_ACTIVE:
 		return wind_vinput_active();
 	case OP_GYRO_SCK_START:
@@ -710,19 +547,6 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return wind_modhide_restore();
 	case OP_MODULE_STATE:
 		return wind_modhide_state();
-	case OP_CLONEBP_TIMING:
-	{
-		CLONEBP_TIMING_CONFIG in, out;
-		if (copy_from_user(&in, (void __user *)arg, sizeof(in)))
-			return -EFAULT;
-		if (clonebp_set_timing(&in) != 0)
-			return -EINVAL;
-		if (clonebp_get_timing(&out) != 0)
-			return -EINVAL;
-		if (copy_to_user((void __user *)arg, &out, sizeof(out)))
-			return -EFAULT;
-		return 0;
-	}
 	default:
 		return -ENOTTY;
 	}
@@ -778,15 +602,6 @@ static int __init driver_entry(void)
 	 * 通道尽早建立：一旦失败就直接返回，此时还没有挂任何 kprobe/调试寄存器，
 	 * 不会留下"加载失败但残留 hook"的状态（那种状态卸载时会崩/重启）。
 	 */
-	if (init_level >= 1) {
-		ret = wind_hook_install();
-		wind_hook_stage("hook-returned");
-		if (ret) {
-			/* 通道失败不再拒绝加载：参数可读，便于现场定位 */
-			printk(KERN_ERR "wind: hook 通道失败 %d (继续加载以便诊断)\n", ret);
-			ret = 0;
-		}
-	}
 	if (init_level >= 2) {
 		windcfg_init();
 		sharemem_module_init();
@@ -796,8 +611,6 @@ static int __init driver_entry(void)
 		wind_pt_init();
 	if (init_level >= 3) {
 		pagehook_module_init();
-		if (clonebp_module_init() != 0)
-			pr_err("[wind] clonebp init failed\n");
 	}
 	if (transport == 0) {
 		printk(KERN_INFO "wind: transport=0, 只做符号解析, 不建通道\n");
@@ -815,7 +628,6 @@ static int __init driver_entry(void)
 	printk(KERN_INFO "wind: hook engine=%s state=%d strict=%d\n",
 	       wind_hook_engine(), wind_hook_state(), 0);
 	if (init_level >= 3) {
-		(void)wind_etm_init();
 		ks_api_init();
 		/*
 		 * 只有在“确实存在用户态入口”时才隐藏自己。
@@ -871,7 +683,6 @@ static void __exit driver_unload(void)
 	printk("[+] wind: -ace\n");
 	ipibp_exit();
 	wind_gyro_sck_stop();
-	wind_etm_exit();
 	(void)wind_ghost_exit_all();
 	ks_api_exit();
 	printk("[+] wind: -ks\n");
@@ -880,8 +691,6 @@ static void __exit driver_unload(void)
 	wind_vinput_exit();
 	wind_pt_exit();
 	pagehook_module_exit();
-	clonebp_module_exit();
-	printk("[+] wind: -clonebp\n");
 	sharemem_module_exit();
 	windcfg_exit();
 	printk("[+] wind: -cfg\n");
