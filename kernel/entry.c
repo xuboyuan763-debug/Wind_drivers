@@ -27,6 +27,16 @@
 #include "ghost.h"
 #include "vinput.h"
 #include "gyro_sck.h"
+
+#ifndef WIND_BUILD_STAMP
+#define WIND_BUILD_STAMP "dev"
+#endif
+#define WIND_BUILD_STAMP_STR	WIND_BUILD_STAMP
+#ifdef WIND_USE_FULL_EMULATOR
+#define WIND_FULL_EMU_FLAG	1
+#else
+#define WIND_FULL_EMU_FLAG	0
+#endif
 #include "ipibp.h"
 #include "paras.h"
 #include "clonebp.h"
@@ -735,6 +745,9 @@ static int __init driver_entry(void)
 	printk("[+] wind driver_entry");
 	printk(KERN_INFO "wind: build by 川上富江Tomie | rev=p0fix-ioctlhook | transport=%d\n",
 	       transport);
+	/* 构建标识：刷错包时一眼能看出来是哪次编译的 */
+	printk(KERN_INFO "wind: build stamp=%s | full_emu=%d\n",
+	       WIND_BUILD_STAMP_STR, WIND_FULL_EMU_FLAG);
 	printk(KERN_INFO "wind: layout task_struct={size=%zu mm=%zu usage=%zu pid=%zu comm=%zu} inode={size=%zu i_fop=%zu} mm_struct={size=%zu task_size=%zu}\n",
 	       sizeof(struct task_struct),
 	       offsetof(struct task_struct, mm),
