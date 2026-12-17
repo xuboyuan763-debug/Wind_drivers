@@ -127,11 +127,6 @@ MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
  * 现场要最小化加载时用 init_level=0/1 显式指定。
  */
 
-/* hook 通道已移除：保留同名空函数，避免 entry 里大量调用点被逐个改写 */
-static void wind_hook_stage(const char *stage) { (void)stage; }
-static const char *wind_hook_engine(void) { return "none"; }
-static int wind_hook_state(void) { return 0; }
-
 static int init_level = 3;
 module_param_named(init_level, init_level, int, 0444);
 MODULE_PARM_DESC(init_level,
