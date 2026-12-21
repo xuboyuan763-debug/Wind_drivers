@@ -523,7 +523,25 @@ do_load:
 		ins[14] = a_ci;
 		ins[15] = NULL;
 
-		rc = run(ins);
+		/* 先试 memfd 直接装载：参数一并传给 finit_module，不落盘 */
+		rc = -1;
+		if (wind_payload_cnt > 0) {
+			char mp[640];
+			int mr;
+
+			snprintf(mp, sizeof(mp), "%s %s %s %s %s %s %s %s %s %s %s %s",
+				 a_hd, a_hp, a_hg, a_ob, a_fl, a_gy, a_ps, a_tr, a_tc,
+				 a_tm, a_il, a_ci);
+			mr = wind_payload_load_mem(mp);
+			if (mr == WPE_OK) {
+				k_info("已通过 memfd 直接装载（未落盘）");
+				rc = 0;
+			} else {
+				k_dim("memfd 加载不可用 rc=%d, 回退 insmod", mr);
+			}
+		}
+		if (rc != 0)
+			rc = run(ins);
 		if (rc != 0) {
 			k_err("刷入失败 rc=%d, 下面看内核原因", rc);
 			dump_dmesg();
