@@ -127,6 +127,14 @@ void wind_put_task(struct task_struct *t)
  * 读文件纯只读，不碰文本、不碰调试寄存器，安全。
  */
 
+/*
+ * 读 /proc/kallsyms 取符号地址的路径默认关闭。
+ * 原因：kernel_read / filp_open 是 VFS 命名空间符号，在部分设备内核上
+ * 根本没有导出，模块加载时直接报 Unknown symbol kernel_read。
+ * 构建内核查得到不代表目标设备内核也有 —— 这份模块是跨内核发布的。
+ * 需要时用 WIND_USE_VFS_LOOKUP 显式打开，且必须确认目标内核导出这两个符号。
+ */
+#ifdef WIND_USE_VFS_LOOKUP
 /* kernel_read 在 4.14 前后签名不同 */
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
 static inline ssize_t wkr_read(struct file *f, void *buf, size_t len, loff_t *pos)
@@ -140,6 +148,13 @@ static inline ssize_t wkr_read(struct file *f, void *buf, size_t len, loff_t *po
 }
 #endif
 
+#else
+unsigned long wind_kallsyms_file_lookup(const char *name)
+{
+	(void)name;
+	return 0;
+}
+#endif
 unsigned long wind_kallsyms_file_lookup(const char *name)
 {
 	struct file *f;
@@ -208,7 +223,7 @@ unsigned long wind_kallsyms_file_lookup(const char *name)
  * 模块必须显式导入，否则 modpost 报：
  *   uses symbol kernel_read from namespace VFS_internal_... but does not import it
  */
-#ifdef MODULE_IMPORT_NS
+#if defined(MODULE_IMPORT_NS) && defined(WIND_USE_VFS_LOOKUP)
 /*
  * 6.13 起 MODULE_IMPORT_NS 的实参从裸标识符改成了字符串字面量，
  * 否则报 error: expected ';' after top level declarator。

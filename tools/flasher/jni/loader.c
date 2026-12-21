@@ -538,6 +538,8 @@ int wind_payload_load_mem(const char *params)
 		close(fd);
 		if (r != 0) {
 			errno = saved;
+			printf("[+] finit_module 失败: %s (errno=%d)\n",
+			       strerror(saved), saved);
 			return WPE_LOAD_FAIL;
 		}
 	}
