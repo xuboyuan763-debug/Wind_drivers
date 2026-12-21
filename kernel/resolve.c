@@ -209,5 +209,13 @@ unsigned long wind_kallsyms_file_lookup(const char *name)
  *   uses symbol kernel_read from namespace VFS_internal_... but does not import it
  */
 #ifdef MODULE_IMPORT_NS
+/*
+ * 6.13 起 MODULE_IMPORT_NS 的实参从裸标识符改成了字符串字面量，
+ * 否则报 error: expected ';' after top level declarator。
+ */
+#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 13, 0)
+MODULE_IMPORT_NS("VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver");
+#else
 MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+#endif
 #endif
