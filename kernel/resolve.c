@@ -7,6 +7,7 @@
 #include <linux/pid.h>
 #include <linux/rcupdate.h>
 #include <linux/mm.h>
+#include <linux/slab.h>
 #include <linux/fs.h>
 #include <linux/version.h>
 
