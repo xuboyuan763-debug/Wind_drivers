@@ -24,7 +24,7 @@ jobs:
           RUN_ID: ${{ inputs.run_id }}
         run: |
           set -eu
-          mkdir -p dist
+          mkdir -p dist lic
           API="https://api.github.com/repos/${{ github.repository }}"
           RID="${RUN_ID}"
           if [ -z "$RID" ]; then
@@ -34,14 +34,26 @@ jobs:
           if [ -z "$RID" ]; then echo "::error::找不到可用 run"; exit 1; fi
           echo "使用 run $RID"
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$API/actions/runs/$RID/artifacts" -o /tmp/arts.json
-          python3 -c 'import json;d=json.load(open("/tmp/arts.json"));[print(a["id"],a["name"]) for a in d.get("artifacts",[]) if a["name"].startswith("wind-")]' > /tmp/ids.txt
+          python3 -c 'import json;d=json.load(open("/tmp/arts.json"));[print(a["id"],a["name"]) for a in d.get("artifacts",[]) if a["name"].startswith("wind-") or a["name"]=="lic-token"]' > /tmp/ids.txt
           while read -r id name; do
             echo "== $name"
             curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$API/actions/artifacts/$id/zip" -o /tmp/a.zip
             rm -rf /tmp/a && mkdir -p /tmp/a && (cd /tmp/a && unzip -qo /tmp/a.zip)
             find /tmp/a -name '*.ko' -exec cp -v {} dist/ \;
+            find /tmp/a -name 'token.txt' -exec cp -v {} lic/token.txt \;
           done < /tmp/ids.txt
           ls -lh dist/
+
+      - name: Inject license key
+        run: |
+          set -eu
+          if [ -s lic/token.txt ]; then
+            python3 tools/lic_inject.py --token "$(cat lic/token.txt)"
+            echo "[OK] 已注入授权串（$(wc -c < lic/token.txt) 字节）"
+          else
+            echo "::error::没有拿到 lic-token，刷入器会编成未授权版本"
+            exit 1
+          fi
 
       - name: Generate payload.c
         run: |
