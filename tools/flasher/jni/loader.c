@@ -10,6 +10,7 @@
 
 #include "loader.h"
 #include "payload.h"
+#include "inflate.h"
 #include "chacha20.h"
 
 #define KEY_MASK 0xA5C3E10Fu
@@ -483,12 +484,10 @@ int wind_payload_extract(const char *dest)
 	 * gzip 流，不是 ELF。这里先落盘成 .gz，用 toybox gzip 解开，再读回内存
 	 * 改 vermagic。ELF 校验必须放在解压之后，否则每条 gzip 载荷都会被拒。 */
 	if (hit->osize && hit->size != hit->osize) {
-		char gz[512];
-		char cmd[600];
-		FILE *fp;
-		long sz;
+		unsigned char *raw;
+		long got;
 
-		if (plainlen < 2 || plain[0] != 0x1f || plain[1] != 0x8b) {
+		if (plainlen < 18 || plain[0] != 0x1f || plain[1] != 0x8b) {
 			unsigned int a = plainlen > 0 ? plain[0] : 0;
 			unsigned int b = plainlen > 1 ? plain[1] : 0;
 
@@ -499,48 +498,28 @@ int wind_payload_extract(const char *dest)
 			return WPE_BAD_SIZE;
 		}
 
-		snprintf(gz, sizeof(gz), "%s.gz", dest);
-		fp = fopen(gz, "wb");
-		if (!fp) {
-			printf("[+] 写 %s 失败: %s\n", gz, strerror(errno));
+		/* 内置解压：不依赖设备上的 gzip/toybox，也不落 .gz 中间文件 */
+		raw = malloc(hit->osize);
+		if (!raw) {
 			memset(plain, 0, plainlen);
 			free(plain);
 			return WPE_IO;
 		}
-		fwrite(plain, 1, plainlen, fp);
-		fclose(fp);
+		got = wind_gunzip(plain, plainlen, raw, hit->osize);
 		memset(plain, 0, plainlen);
 		free(plain);
-
-		snprintf(cmd, sizeof(cmd), "gzip -df '%s' 2>/dev/null", gz);
-		if (system(cmd) != 0) {
-			printf("[+] 解压失败 (需要 toybox gzip)\n");
+		if (got < 0) {
+			printf("[+] 内置解压失败 (rc=%ld)\n", got);
+			free(raw);
 			return WPE_IO;
 		}
-
-		fp = fopen(dest, "rb");
-		if (!fp)
-			return WPE_IO;
-		fseek(fp, 0, SEEK_END);
-		sz = ftell(fp);
-		fseek(fp, 0, SEEK_SET);
-		if (sz <= 0 || (unsigned int)sz != hit->osize) {
-			fclose(fp);
-			printf("[+] 解压后大小不符: %ld / %u\n", sz, hit->osize);
+		if ((unsigned int)got != hit->osize) {
+			printf("[+] 解压后大小不符: %ld / %u\n", got, hit->osize);
+			free(raw);
 			return WPE_IO;
 		}
-		plain = malloc((size_t)sz);
-		if (!plain) {
-			fclose(fp);
-			return WPE_IO;
-		}
-		if (fread(plain, 1, (size_t)sz, fp) != (size_t)sz) {
-			fclose(fp);
-			free(plain);
-			return WPE_IO;
-		}
-		fclose(fp);
-		plainlen = (size_t)sz;
+		plain = raw;
+		plainlen = (size_t)got;
 	}
 
 	/* 到这里 plain 才是最终要 insmod 的 .ko，必须是 AArch64 ELF */

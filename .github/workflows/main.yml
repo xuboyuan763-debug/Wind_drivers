@@ -1178,6 +1178,7 @@ jobs:
           gcc -O2 -std=gnu11 -Itools/flasher/jni -o /tmp/wt \
             tools/selftest_extract.c \
             tools/flasher/jni/loader.c \
+            tools/flasher/jni/inflate.c \
             tools/flasher/jni/chacha20.c \
             tools/flasher/jni/payload.c
           # 逐条验：payload.c 每行 { "<family>", "<kver>", "<vermagic>", ... }，取第二列
