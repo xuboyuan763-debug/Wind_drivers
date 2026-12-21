@@ -377,7 +377,8 @@ static int table_install(void)
 	}
 	wind_table_orig = g_sct_orig;
 
-	r =	if (r) {
+	r = wind_patch_kernel_text(slot, &shim, sizeof(shim));
+	if (r) {
 		hook_log(PFX "改写 sys_call_table 失败 %d\n", r);
 		return r;
 	}
@@ -389,6 +390,7 @@ static void table_remove(void)
 {
 	if (!g_sct_slot || !g_sct_orig)
 		return;
+	wind_patch_kernel_text(g_sct_slot, &g_sct_orig, sizeof(g_sct_orig));
 	g_sct_slot = 0;
 }
 

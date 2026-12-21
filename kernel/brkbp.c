@@ -181,7 +181,8 @@ static int brk_dispatch(struct pt_regs *regs)
 	if (ESR_ELx_EC(esr) != ESR_ELx_EC_BRK64)
 		return 0;
 
-	imm = (u32)((esr >> ESR_ELx_ISS2_SHIFT) & 0xffff);
+		/* BRK64 的 ISS[15:0] 就是断点立即数（ESR_ELx_ISS2_SHIFT 只在部分树里定义） */
+	imm = (u32)(esr & 0xffff);
 	mutex_lock(&g_bp_lock);
 	for (i = 0; i < BRK_MAX_POINTS; i++) {
 		if (g_bp[i].used && g_bp[i].tgid == tgid &&
