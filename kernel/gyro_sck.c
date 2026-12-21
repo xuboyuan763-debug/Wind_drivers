@@ -44,6 +44,9 @@ typedef void (*iter_kvec_fn)(struct iov_iter *, unsigned int, const struct kvec 
 static copy_from_iter_fn g_copy_from_iter;
 static iter_revert_fn    g_revert;
 static iter_kvec_fn      g_kvec;
+/* iov_iter_count 在部分内核里不是导出符号，统一走 kallsyms */
+typedef size_t (*iter_count_fn)(const struct iov_iter *);
+static iter_count_fn     g_iter_count;
 
 static struct wind_gyro_cfg  g_cfg;
 static struct wind_gyro_stat g_stat;
@@ -100,7 +103,7 @@ static int sck_pre(struct kprobe *p, struct pt_regs *regs)
 	int n = 0, changed = 0;
 
 	(void)p;
-	if (!g_on || !sck_is_target() || !g_copy_from_iter || !g_kvec)
+	if (!g_on || !sck_is_target() || !g_copy_from_iter || !g_kvec || !g_iter_count)
 		return 0;
 
 	/* unix_seqpacket_sendmsg(struct socket *sock, struct msghdr *msg, size_t size) */
@@ -108,7 +111,7 @@ static int sck_pre(struct kprobe *p, struct pt_regs *regs)
 	if (!msg)
 		return 0;
 	it = &msg->msg_iter;
-	len = iov_iter_count(it);
+	len = g_iter_count ? g_iter_count(it) : 0;
 	if (!len || len > SCK_MAX_BYTES)
 		return 0;
 	if (len < (size_t)SCK_EVENT_SIZE)
@@ -189,6 +192,11 @@ static int sck_resolve(void)
 		if (!v)
 			return -ENOENT;
 		g_revert = (iter_revert_fn)v;
+	}
+	if (!g_iter_count) {
+		v = wind_resolve_sym("iov_iter_count");
+		if (v)
+			g_iter_count = (iter_count_fn)v;
 	}
 	if (!g_kvec) {
 		v = wind_resolve_sym("iov_iter_kvec");

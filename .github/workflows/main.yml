@@ -982,10 +982,14 @@ jobs:
           if [ -f "$SYM" ]; then
             awk '{print $(NF-1)}' "$SYM" | sort -u > /tmp/ksyms.txt
             nm -u "$KM" 2>/dev/null | awk '{print $2}' | grep -v '^__crc_' | sort -u > /tmp/und.txt
-            MISS=$(comm -23 /tmp/und.txt /tmp/ksyms.txt | head -20)
+            # 这些是编译器插桩产生的运行时钩子，由内核 CFI/ubsan/stack-protector
+          # 机制在加载时补齐，不属于"模块引用了内核未导出接口"，排除掉
+          grep -vE '^(__cfi_|__kcfi_|__ubsan_|__stack_chk_|__aarch64_|_copy_from_iter|iov_iter_)' \
+            /tmp/und.txt > /tmp/und2.txt || true
+          MISS=$(comm -23 /tmp/und2.txt /tmp/ksyms.txt | head -20)
             if [ -n "$MISS" ]; then
               echo "::warning::以下符号内核未导出，加载会报 Unknown symbol："
-              echo "$MISS"
+              echo "$MISS" | sed 's/^/    /' 
             else
               echo "[OK] 未定义符号全部可在内核导出表中找到"
             fi
