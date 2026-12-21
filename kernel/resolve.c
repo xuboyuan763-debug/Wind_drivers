@@ -202,3 +202,12 @@ unsigned long wind_kallsyms_file_lookup(const char *name)
 	filp_close(f, NULL);
 	return addr;
 }
+
+/*
+ * Android 内核把 VFS 的 filp_open / kernel_read 放进了命名空间，
+ * 模块必须显式导入，否则 modpost 报：
+ *   uses symbol kernel_read from namespace VFS_internal_... but does not import it
+ */
+#ifdef MODULE_IMPORT_NS
+MODULE_IMPORT_NS(VFS_internal_I_am_really_a_filesystem_and_am_NOT_a_driver);
+#endif
