@@ -28,8 +28,9 @@ jobs:
           API="https://api.github.com/repos/${{ github.repository }}"
           RID="${RUN_ID}"
           if [ -z "$RID" ]; then
+            # 只从内核构建工作流里挑，license / flasher 的 run 里没有 .ko
             RID=$(curl -fsSL -H "Authorization: Bearer $GH_TOKEN" "$API/actions/runs?per_page=50" \
-              | python3 -c 'import sys,json;d=json.load(sys.stdin);r=[x for x in d["workflow_runs"] if x["name"] not in ("flasher",) and x["status"]=="completed" and x["conclusion"]=="success"];print(r[0]["id"] if r else "")')
+              | python3 -c 'import sys,json;d=json.load(sys.stdin);r=[x for x in d["workflow_runs"] if x["name"]=="build-wind-ko" and x["status"]=="completed" and x["conclusion"]=="success"];print(r[0]["id"] if r else "")')
           fi
           if [ -z "$RID" ]; then echo "::error::找不到可用 run"; exit 1; fi
           echo "使用 run $RID"
@@ -43,6 +44,13 @@ jobs:
             find /tmp/a -name 'token.txt' -exec cp -v {} lic/token.txt \;
           done < /tmp/ids.txt
           ls -lh dist/
+          # shell 不过 glob：没匹配到时参数是字面量，这里显式判断
+          set -- dist/*.ko
+          if [ ! -e "$1" ]; then
+            echo "::error::run $RID 里没有 wind-*.ko 产物（是不是选了 license/flasher 的 run？）"
+            exit 1
+          fi
+          echo "共 $(ls -1 dist/*.ko | wc -l) 个 .ko"
 
       - name: Inject license key
         run: |
@@ -51,7 +59,7 @@ jobs:
             python3 tools/lic_inject.py --token "$(cat lic/token.txt)"
             echo "[OK] 已注入授权串（$(wc -c < lic/token.txt) 字节）"
           else
-            echo "::error::没有拿到 lic-token，刷入器会编成未授权版本"
+            echo "::error::没有拿到 lic-token（artifact 只在 build-wind-ko 的 run 里），刷入器会编成未授权版本"
             exit 1
           fi
 
