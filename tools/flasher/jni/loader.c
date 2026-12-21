@@ -455,7 +455,7 @@ int wind_payload_load_mem(const char *params)
 	struct wind_payload *hit = NULL;
 	size_t plainlen = 0, i;
 	char release[64];
-	char key[32];
+	unsigned char key[32];
 	long got;
 	int fd, r;
 

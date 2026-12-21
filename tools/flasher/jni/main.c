@@ -180,11 +180,6 @@ static int ask_yn(const char *title, int def)
 	return line[0] == '1';
 }
 
-/* 通道选择：1=hook(ioctl) 2=共享页(WD)；共享页不挂 hook，最稳 */
-static const char *kTransportName[] = {
-	"ioctl-hook(内联/kprobe)",
-	"共享页(WD, 不挂 hook)",
-};
 static void load_cfg(struct cfg *c)
 {
 	FILE *f = fopen(CFG_PATH, "r");
@@ -399,12 +394,7 @@ int main(int argc, char **argv)
 			k_dim("将刷入通用驱动");
 	}
 
-	{
-		int cur = (c.transport == 2) ? 1 : 0;
-		int i, v;
-
-		c.transport = 1;
-	}
+	c.transport = 1;
 
     c.force_load    = ask01("强制加载", 1);
 	section(">>>反检测配置<<<");
