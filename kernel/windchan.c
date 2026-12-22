@@ -3,14 +3,14 @@
 #include <linux/mutex.h>
 #include <linux/errno.h>
 
-#include "rtchan.h"
-#include "rtcfi.h"
-#include "rtmem.h"
+#include "windchan.h"
+#include "windcfi.h"
+#include "windmem.h"
 #include "memory.h"
 #include "sym.h"
 
 /*
- * 对照 RT 的 find_syscall_table / hook / hook_uninstall 还原：
+ * 对照原版的 find_syscall_table / hook / hook_uninstall 还原：
  * 通道 = 把 sys_call_table[__NR_ioctl] 换成我们的处理函数。
  */
 
@@ -22,16 +22,16 @@ static DEFINE_MUTEX(g_rt_chan_lock);
 static unsigned long g_slot;
 static unsigned long g_orig;
 
-static int rt_patch(unsigned long va, const void *buf, size_t len)
+static int wind_patch(unsigned long va, const void *buf, size_t len)
 {
-#ifdef WIND_USE_RT_PATCH
-	return wind_rt_patch_text(va, buf, len);
+#ifdef WIND_USE_WINDPATCH
+	return wind_text_patch(va, buf, len);
 #else
 	return wind_patch_kernel_text(va, buf, len);
 #endif
 }
 
-int wind_rt_chan_install(unsigned long handler)
+int wind_chan_install(unsigned long handler)
 {
 	unsigned long sct, slot, orig;
 	int r = 0;
@@ -58,9 +58,9 @@ int wind_rt_chan_install(unsigned long handler)
 		goto out;
 	}
 
-	wind_rt_cfi_setup();
+	wind_cfi_setup();
 
-	r = rt_patch(slot, &handler, sizeof(handler));
+	r = wind_patch(slot, &handler, sizeof(handler));
 	if (r)
 		goto out;
 
@@ -71,18 +71,18 @@ out:
 	return r;
 }
 
-void wind_rt_chan_remove(void)
+void wind_chan_remove(void)
 {
 	mutex_lock(&g_rt_chan_lock);
 	if (g_slot && g_orig)
-		rt_patch(g_slot, &g_orig, sizeof(g_orig));
+		wind_patch(g_slot, &g_orig, sizeof(g_orig));
 	g_slot = 0;
 	g_orig = 0;
-	wind_rt_cfi_restore();
+	wind_cfi_restore();
 	mutex_unlock(&g_rt_chan_lock);
 }
 
-int wind_rt_chan_state(void)
+int wind_chan_state(void)
 {
 	return g_slot ? 1 : 0;
 }

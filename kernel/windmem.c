@@ -10,18 +10,18 @@
 #include <asm/memory.h>
 #include <asm/tlbflush.h>
 
-#include "rtmem.h"
+#include "windmem.h"
 #include "resolve.h"
 
 /*
- * 对照 RT 的 hook_patch_text / hook_patch_prepare_pages / hotpatch_write 还原。
+ * 对照原版的 hook_patch_text / hook_patch_prepare_pages / hotpatch_write 还原。
  * 四步：建可写别名(__set_fixmap) → 写 → 刷 I-cache + 无效化 TLB → 各核重新取指。
  */
 
 static DEFINE_MUTEX(g_rt_patch_lock);
 static int g_ng = -1;
 
-static int rt_ng_mappings(void)
+static int wind_ng_mappings(void)
 {
 	long p;
 	int v = 0;
@@ -35,23 +35,23 @@ static int rt_ng_mappings(void)
 	return v;
 }
 
-static void rt_sync(unsigned long va, size_t len)
+static void wind_patch_sync(unsigned long va, size_t len)
 {
 	unsigned long end = va + len;
 
 	__flush_icache_range(va, end);
 	flush_tlb_kernel_range(va, end);
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0)
-	if (rt_ng_mappings())
+	if (wind_ng_mappings())
 		local_flush_tlb_kernel_range(va, end);
 #else
-	if (rt_ng_mappings())
+	if (wind_ng_mappings())
 		local_flush_tlb_all();
 #endif
 	kick_all_cpus_sync();
 }
 
-static void rt_copy_via_fixmap(phys_addr_t pa, void *dst, size_t off, const u8 *src, size_t n)
+static void wind_copy_via_fixmap(phys_addr_t pa, void *dst, size_t off, const u8 *src, size_t n)
 {
 	void *fx = (void *)fix_to_virt(FIX_TEXT_POKE0);
 
@@ -62,7 +62,7 @@ static void rt_copy_via_fixmap(phys_addr_t pa, void *dst, size_t off, const u8 *
 	__set_fixmap(FIX_TEXT_POKE0, 0, __pgprot(0));
 }
 
-static void rt_patch_apply(void *data)
+static void wind_patch_apply_cb(void *data)
 {
 	struct rt_patch_arg {
 		unsigned long va;
@@ -78,20 +78,20 @@ static void rt_patch_apply(void *data)
 		size_t chunk = min_t(size_t, a->len - done, PAGE_SIZE - off);
 		phys_addr_t pa = virt_to_phys((void *)page);
 
-		rt_copy_via_fixmap(pa, NULL, off, (const u8 *)a->buf + done, chunk);
+		wind_copy_via_fixmap(pa, NULL, off, (const u8 *)a->buf + done, chunk);
 		done += chunk;
 		cur += chunk;
 	}
-	rt_sync(a->va, a->len);
+	wind_patch_sync(a->va, a->len);
 }
 
-int wind_rt_patch_init(void)
+int wind_text_patch_init(void)
 {
-	(void)rt_ng_mappings();
+	(void)wind_ng_mappings();
 	return 0;
 }
 
-int wind_rt_patch_text(unsigned long va, const void *buf, size_t len)
+int wind_text_patch(unsigned long va, const void *buf, size_t len)
 {
 	struct {
 		unsigned long va;
@@ -108,12 +108,12 @@ int wind_rt_patch_text(unsigned long va, const void *buf, size_t len)
 	a.len = len;
 
 	mutex_lock(&g_rt_patch_lock);
-	r = stop_machine(rt_patch_apply, &a, NULL);
+	r = stop_machine(wind_patch_apply_cb, &a, NULL);
 	mutex_unlock(&g_rt_patch_lock);
 	return r;
 }
 
-bool wind_rt_ng_mappings(void)
+bool wind_ng_mappings(void)
 {
-	return rt_ng_mappings() != 0;
+	return wind_ng_mappings() != 0;
 }

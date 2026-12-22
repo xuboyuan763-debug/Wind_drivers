@@ -2,11 +2,11 @@
 #include <linux/kernel.h>
 #include <linux/version.h>
 
-#include "rtcfi.h"
+#include "windcfi.h"
 #include "resolve.h"
 
 /*
- * 对照 RT 的 bypass_cfi / bypass_kcfi / restore_kcfi。
+ * 对照原版的 bypass_cfi / bypass_kcfi / restore_kcfi。
  *
  * 5.x -fsanitize=cfi-icall：间接调用经 mod->cfi_check，内核用
  *   __cfi_check / __cfi_slowpath(_diag) 校验。我们把处理函数声明成与
@@ -17,7 +17,7 @@
 
 static int g_state;
 
-int wind_rt_cfi_setup(void)
+int wind_cfi_setup(void)
 {
 	long v;
 
@@ -30,12 +30,12 @@ int wind_rt_cfi_setup(void)
 	return 0;
 }
 
-void wind_rt_cfi_restore(void)
+void wind_cfi_restore(void)
 {
 	g_state = 0;
 }
 
-int wind_rt_cfi_state(void)
+int wind_cfi_state(void)
 {
 	return g_state;
 }

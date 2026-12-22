@@ -9,7 +9,7 @@
 #define WIND_RT_FD_LAST		(WIND_RT_FD_BASE + 0xFFu)
 #define WIND_RT_FD_PROBE	(WIND_RT_FD_BASE + 0xFFu)
 
-struct wind_rt_hdr {
+struct wind_ioctl_hdr {
 	u32 pid;
 	u32 pad;
 	u64 a;

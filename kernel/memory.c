@@ -731,7 +731,7 @@ int wind_patch_kernel_text(unsigned long va, const void *buf, size_t len)
 		ret = wind_patch_apply(&c);
 	}
 	/*
-	 * RT 的 hook_patch_text 在写完文本后还做两件事，我们之前漏了：
+	 * 原版的 hook_patch_text 在写完文本后还做两件事，我们之前漏了：
 	 *   1) 按 VA 无效化 TLB（tlbi vaale1is）—— 否则其它核仍走旧映射
 	 *   2) kick_all_cpus_sync —— 让所有核重新取指
 	 * 缺这两步时，别的核可能取到半新半旧的指令流 → 非法指令 → panic 重启。
