@@ -35,7 +35,7 @@
 #define WIND_RT_FD_BASE     0x5A0u
 #define WIND_RT_FD_PROBE    (WIND_RT_FD_BASE + 0xFFu)
 
-struct wind_rt_hdr { uint32_t pid, pad; uint64_t a, b, c; };
+struct wind_ioctl_hdr { uint32_t pid, pad; uint64_t a, b, c; };
 #define WIND_HOOK_PROBE_OP  0xFFFFFFFFu
 #define WIND_HOOK_PROBE_MAGIC 0x57444F4Eu
 
@@ -442,7 +442,7 @@ static int nl_open(void)
 
 static long nl_call(uint32_t op, uint64_t arg)
 {
-    struct wind_rt_hdr h;
+    struct wind_ioctl_hdr h;
 
     memset(&h, 0, sizeof(h));
     h.pid = (uint32_t)getpid();

@@ -27,7 +27,7 @@
 #define WIND_RT_FD_BASE      0x5A0u
 #define WIND_RT_FD_PROBE     (WIND_RT_FD_BASE + 0xFFu)
 
-struct wind_rt_hdr {
+struct wind_ioctl_hdr {
 	uint32_t pid;
 	uint32_t pad;
 	uint64_t a;
@@ -856,7 +856,7 @@ private:
 			return ioctl(fd, op, (unsigned long)arg);
 
 
-		struct wind_rt_hdr h;
+		struct wind_ioctl_hdr h;
 
 		memset(&h, 0, sizeof(h));
 		h.pid = (uint32_t)getpid();

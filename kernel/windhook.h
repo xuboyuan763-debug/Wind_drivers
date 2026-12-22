@@ -5,7 +5,7 @@
  * RT-hook 通讯逻辑移植层
  * 来源：RT-hook_ioctl 1.1（内嵌模块逆向，见 docs/RT-hook通讯逻辑逆向与移植.md）
  *
- * RT 的做法：
+ * 原版的做法：
  *   1. 用一段可执行内存生成绝对跳转（ldr x16,#8 / br x16 / .quad target）
  *   2. 把目标函数入口改成跳转（文本改写，必要时 stop_machine + fixmap）
  *   3. 分发函数里按 fd 编码取操作码

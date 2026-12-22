@@ -16,6 +16,9 @@
 #include "compat.h"
 #include "comm.h"
 #include "memory.h"
+#ifdef WIND_USE_WINDPATCH
+#include "windmem.h"
+#endif
 #include "sym.h"
 #include "lic_core.h"
 #include "hookch.h"
@@ -247,7 +250,7 @@ static bool chan_allowed(const struct pt_regs *regs)
 		WRITE_ONCE(g_chan_bad, READ_ONCE(g_chan_bad) + 1);
 		return false;
 	}
-	/* RT 方式：fd 直接编码操作码（基址 0x5A0，避免与 RT 的 0x259 冲突） */
+	/* RT 方式：fd 直接编码操作码（基址 0x5A0，避免与原版的 0x259 冲突） */
 	if (fd < WIND_RT_FD_BASE || fd > WIND_RT_FD_LAST)
 		return false;
 	WRITE_ONCE(g_chan_hit, READ_ONCE(g_chan_hit) + 1);
@@ -256,7 +259,7 @@ static bool chan_allowed(const struct pt_regs *regs)
 
 static long chan_dispatch(const struct pt_regs *regs)
 {
-	struct wind_rt_hdr h;
+	struct wind_ioctl_hdr h;
 	unsigned long fd = regs->regs[0];
 	void __user *uptr = (void __user *)regs->regs[1];
 	unsigned int idx;
@@ -328,13 +331,17 @@ asm(
 
 /*
  * 统一走 wind_patch_kernel_text：它负责 stop_machine 串行化 + I-cache 刷新
- * + 按 VA 无效化 TLB + kick_all_cpus_sync（RT 的 hook_patch_text 同样四步）。
+ * + 按 VA 无效化 TLB + kick_all_cpus_sync（原版的 hook_patch_text 同样四步）。
  * 之前这里自己 memcpy 后只刷 I-cache，漏了 TLB 与跨核同步，
  * 别的核会取到半新半旧的指令流 → 非法指令 → panic 重启。
  */
 static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
 {
+#ifdef WIND_USE_WINDPATCH
+	return wind_text_patch(addr, buf, len);
+#else
 	return wind_patch_kernel_text(addr, buf, len);
+#endif
 }
 
 

@@ -15,19 +15,19 @@
 #include "vten.h"
 
 /*
- * rt 跳板引擎开关：该引擎的透传路径还没补 trampoline（详见
+ * windhook 跳板引擎开关：该引擎的透传路径还没补 trampoline（详见
  * windhook_install_ioctl() 的注释），装上去会让普通 ioctl 无限递归或丢 prologue，
  * 所以默认关闭，装也只会返回 -ENOENT，让上层回退到内联 / kretprobe。
  */
-static int rt_hook_enable;
-module_param_named(rt_hook, rt_hook_enable, int, 0644);
-MODULE_PARM_DESC(rt_hook, "1=启用 rt 跳板引擎(实验, 透传未完成) 0=关闭(默认)");
+static int windhook_enable;
+module_param_named(windhook, windhook_enable, int, 0644);
+MODULE_PARM_DESC(windhook, "1=启用 windhook 跳板引擎(实验) 0=关闭(默认)");
 
 /*
  * CFI 兼容：内核的跨模块间接调用会走 mod->cfi_check
  * （cfi_init(): mod->cfi_check = find_kallsyms_symbol_value(mod, "__cfi_check")）。
  * 未启用 CFI 编译的模块没有这个符号，内核就会拿到 NULL / 类型不匹配 → BUG。
- * 这里提供宽松实现：校验一律放行（等价 RT 的 bypass_cfi）。
+ * 这里提供宽松实现：校验一律放行（等价 原版的 bypass_cfi）。
  */
 #if !IS_ENABLED(CONFIG_CFI_CLANG)
 int __cfi_check(u64 typeid, void *addr, void *diag)
@@ -48,8 +48,8 @@ void __cfi_slowpath(u64 typeid, void *addr)
 #endif
 
 /*
- * 与 RT 一致的 fd 编码：fd = 基址 + 操作码低 8 位
- * 基址照旧用 0x5A0，避开 RT 的 0x259 与普通 fd
+ * 与原版一致的 fd 编码：fd = 基址 + 操作码低 8 位
+ * 基址照旧用 0x5A0，避开 原版的 0x259 与普通 fd
  */
 #define RT_FD_BASE	0x5A0UL
 #define RT_FD_LAST	(RT_FD_BASE + 0xFFUL)
@@ -62,7 +62,7 @@ static bool g_on;
 /* 前向声明：hookch 提供的分发与判定 */
 extern long wind_dispatch_ioctl(unsigned int op, unsigned long arg);
 
-/* ---- 绝对跳转：和 RT 的 branch_absolute 等价 ---- */
+/* ---- 绝对跳转：和 原版的 branch_absolute 等价 ---- */
 static const u32 rt_stub[4] __attribute__((aligned(8))) = {
 	0x58000050,	/* ldr x16, #8   */
 	0xd61f0200,	/* br  x16       */
@@ -70,7 +70,7 @@ static const u32 rt_stub[4] __attribute__((aligned(8))) = {
 	0x00000000,	/* .quad 高 32 位 */
 };
 
-/* 运行时分发入口：x0 = pt_regs*，与 RT 的 sys_ioctl hook 同构 */
+/* 运行时分发入口：x0 = pt_regs*，与原版的 sys_ioctl hook 同构 */
 long windhook_ioctl_entry(const struct pt_regs *regs)
 {
 	unsigned long fd = regs->regs[0];
@@ -90,7 +90,7 @@ long windhook_ioctl_entry(const struct pt_regs *regs)
  * 生成跳转补丁：把 target 入口换成跳到 windhook_ioctl_entry
  * 与 RT 一样使用 16 字节绝对跳转（超出 ±128MB 也能用）
  */
-static int rt_patch_entry(unsigned long target, unsigned long dest)
+static int wind_patch_entry(unsigned long target, unsigned long dest)
 {
 	u8 buf[16];
 	u32 lo = (u32)(dest & 0xffffffffu);
@@ -138,7 +138,7 @@ int windhook_install_ioctl(void)
 	 * 要恢复它必须补 trampoline（先重放被覆盖的 4 条指令再跳 target+16，
 	 * 与 inlinehook.c 同一套做法）。在补齐之前默认不启用。
 	 */
-	if (!READ_ONCE(rt_hook_enable))
+	if (!READ_ONCE(windhook_enable))
 		return -ENOENT;
 
 	target = resolve_sys_ioctl();
@@ -153,7 +153,7 @@ int windhook_install_ioctl(void)
 	g_target = target;
 	g_orig = target;
 
-	r = rt_patch_entry(target, (unsigned long)windhook_ioctl_entry);
+	r = wind_patch_entry(target, (unsigned long)windhook_ioctl_entry);
 	if (r)
 		return r;
 
