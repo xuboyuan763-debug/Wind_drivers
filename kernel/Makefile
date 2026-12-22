@@ -24,7 +24,7 @@ WIND_FULL_EMU ?= 0
 WIND_RT_PATCH ?= 0
 ifeq ($(WIND_RT_PATCH),1)
 ccflags-y += -DWIND_USE_RT_PATCH
-wind-y += rtmem.o
+wind-y += rtmem.o rtinsn.o rtcfi.o rtchan.o
 endif
 
 wind-y += vmrw.o resolve.o devadapt.o ptedbg.o \
