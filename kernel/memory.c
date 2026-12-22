@@ -674,6 +674,10 @@ static void wind_patch_release(struct wind_patch_ctx *c)
 	c->npages = 0;
 }
 
+#ifdef WIND_USE_RT_PATCH
+#include "rtmem.h"
+#endif
+
 static int wind_patch_apply(void *data)
 {
 	struct wind_patch_ctx *c = data;
