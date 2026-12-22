@@ -127,7 +127,17 @@ MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
  * 现场要最小化加载时用 init_level=0/1 显式指定。
  */
 
-static int init_level = 3;
+/*
+ * 默认只做 level 1（通讯通道）。
+ * level 2/3 会拉起会触碰 EL1/EL2 高危面的子系统：
+ *   ipibp_init   → 写 MDSCR_EL1 / DBGBVR（EL2 默认 trap）
+ *   wind_pt_init → 改 stage-1 PTE
+ *   pagehook     → 改内核文本
+ *   ace_init     → 注册 kretprobe（改内核文本）
+ * 这些在带 Gunyah(EL2) 的机器上会触发故障重启，
+ * 因此默认关闭，需要时显式 insmod init_level=2/3。
+ */
+static int init_level = 1;
 module_param_named(init_level, init_level, int, 0444);
 MODULE_PARM_DESC(init_level,
 	"初始化层级: 0=sym+lic(最小) 1=+通道 2=+cfg/sharemem/ipibp 3=全部(默认)");
