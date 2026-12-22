@@ -9,6 +9,9 @@
 #include <asm/pgtable.h>
 #include <asm/memory.h>
 #include <asm/tlbflush.h>
+#include <linux/stop_machine.h>
+
+#include "memory.h"
 
 #include "windmem.h"
 #include "resolve.h"
@@ -21,7 +24,7 @@
 static DEFINE_MUTEX(g_rt_patch_lock);
 static int g_ng = -1;
 
-static int wind_ng_mappings(void)
+static int wind_check_ng(void)
 {
 	long p;
 	int v = 0;
@@ -39,15 +42,19 @@ static void wind_patch_sync(unsigned long va, size_t len)
 {
 	unsigned long end = va + len;
 
-	__flush_icache_range(va, end);
+	wind_flush_kernel_code((void *)va, len);
 	flush_tlb_kernel_range(va, end);
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 20, 0)
-	if (wind_ng_mappings())
+	/*
+	 * local_flush_tlb_kernel_range 只有较新的树提供；
+	 * 缺它就退化成整表本地失效（各核随后会被 kick_all_cpus_sync 同步）。
+	 */
+	if (wind_check_ng()) {
+#ifdef local_flush_tlb_kernel_range
 		local_flush_tlb_kernel_range(va, end);
 #else
-	if (wind_ng_mappings())
 		local_flush_tlb_all();
 #endif
+	}
 	kick_all_cpus_sync();
 }
 
@@ -87,7 +94,7 @@ static void wind_patch_apply_cb(void *data)
 
 int wind_text_patch_init(void)
 {
-	(void)wind_ng_mappings();
+	(void)wind_check_ng();
 	return 0;
 }
 
@@ -115,5 +122,5 @@ int wind_text_patch(unsigned long va, const void *buf, size_t len)
 
 bool wind_ng_mappings(void)
 {
-	return wind_ng_mappings() != 0;
+	return wind_check_ng() != 0;
 }
