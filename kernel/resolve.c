@@ -7,8 +7,6 @@
 #include <linux/pid.h>
 #include <linux/rcupdate.h>
 #include <linux/mm.h>
-#include <linux/slab.h>
-#include <linux/fs.h>
 #include <linux/version.h>
 
 #include "resolve.h"
@@ -134,88 +132,17 @@ void wind_put_task(struct task_struct *t)
  * 构建内核查得到不代表目标设备内核也有 —— 这份模块是跨内核发布的。
  * 需要时用 WIND_USE_VFS_LOOKUP 显式打开，且必须确认目标内核导出这两个符号。
  */
-#ifdef WIND_USE_VFS_LOOKUP
-/* kernel_read 在 4.14 前后签名不同 */
-#if LINUX_VERSION_CODE >= KERNEL_VERSION(4, 14, 0)
-static inline ssize_t wkr_read(struct file *f, void *buf, size_t len, loff_t *pos)
-{
-	return kernel_read(f, buf, len, pos);
-}
-#else
-static inline ssize_t wkr_read(struct file *f, void *buf, size_t len, loff_t *pos)
-{
-	return kernel_read(f, *pos, buf, len);
-}
-#endif
-
-#else
+/*
+ * 读 /proc/kallsyms 的路径默认不编译。
+ * kernel_read / filp_open 是 VFS 命名空间符号，部分设备内核没有导出，
+ * 模块会在 insmod 时报 Unknown symbol kernel_read —— 构建树有 ≠ 设备有。
+ * 需要时在 Makefile 加 -DWIND_USE_VFS_LOOKUP 并确认目标内核导出这两个符号。
+ * 默认走 kallsyms_lookup_name；取不到就返回 0，由调用方明确失败。
+ */
 unsigned long wind_kallsyms_file_lookup(const char *name)
 {
 	(void)name;
 	return 0;
-}
-#endif
-unsigned long wind_kallsyms_file_lookup(const char *name)
-{
-	struct file *f;
-	char *buf;
-	loff_t pos = 0;
-	ssize_t n;
-	unsigned long addr = 0;
-	size_t nlen;
-
-	if (!name || !*name)
-		return 0;
-	nlen = strlen(name);
-
-	f = filp_open("/proc/kallsyms", O_RDONLY, 0);
-	if (IS_ERR_OR_NULL(f))
-		return 0;
-
-	buf = kmalloc(PAGE_SIZE, GFP_KERNEL);
-	if (!buf) {
-		filp_close(f, NULL);
-		return 0;
-	}
-
-	/* 分块读，处理跨块的半行 */
-	{
-		size_t used = 0;
-
-		while ((n = wkr_read(f, buf + used, PAGE_SIZE - 1 - used, &pos)) > 0) {
-			char *line, *next;
-
-			used += (size_t)n;
-			buf[used] = 0;
-			line = buf;
-			while ((next = strchr(line, '\n')) != NULL) {
-				char *sp1, *sp2;
-
-				*next = 0;
-				sp1 = strchr(line, ' ');
-				sp2 = sp1 ? strchr(sp1 + 1, ' ') : NULL;
-				if (sp1 && sp2 && !strncmp(sp2 + 1, name, nlen) &&
-				    (sp2[1 + nlen] == 0 || sp2[1 + nlen] == '\t')) {
-					addr = simple_strtoul(line, NULL, 16);
-					break;
-				}
-				line = next + 1;
-			}
-			if (addr)
-				break;
-			/* 把没消费完的尾巴挪到开头 */
-			if (line > buf) {
-				size_t rest = used - (size_t)(line - buf);
-
-				memmove(buf, line, rest);
-				used = rest;
-			}
-		}
-	}
-
-	kfree(buf);
-	filp_close(f, NULL);
-	return addr;
 }
 
 /*
