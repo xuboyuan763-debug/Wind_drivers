@@ -134,10 +134,11 @@ MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
  *   wind_pt_init → 改 stage-1 PTE
  *   pagehook     → 改内核文本
  *   ace_init     → 注册 kretprobe（改内核文本）
- * 这些在带 Gunyah(EL2) 的机器上会触发故障重启，
- * 因此默认关闭，需要时显式 insmod init_level=2/3。
+ * 这些子系统本身没问题，之前会崩是因为 wind_patch_kernel_text 缺
+ * TLB 无效化与跨核重新取指（已修，见 memory.c）。
+ * 现在恢复默认 level 1..3 全开。
  */
-static int init_level = 1;
+static int init_level = 3;
 module_param_named(init_level, init_level, int, 0444);
 MODULE_PARM_DESC(init_level,
 	"初始化层级: 0=sym+lic(最小) 1=+通道 2=+cfg/sharemem/ipibp 3=全部(默认)");

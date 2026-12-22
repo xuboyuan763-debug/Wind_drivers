@@ -326,18 +326,15 @@ asm(
 "	.quad 0\n"
 ".popsection\n");
 
+/*
+ * 统一走 wind_patch_kernel_text：它负责 stop_machine 串行化 + I-cache 刷新
+ * + 按 VA 无效化 TLB + kick_all_cpus_sync（RT 的 hook_patch_text 同样四步）。
+ * 之前这里自己 memcpy 后只刷 I-cache，漏了 TLB 与跨核同步，
+ * 别的核会取到半新半旧的指令流 → 非法指令 → panic 重启。
+ */
 static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
 {
-	unsigned long page = addr & PAGE_MASK;
-	size_t off = (size_t)(addr & ~PAGE_MASK);
-	int r = wind_force_kernel_page_rw(page, true);
-
-	if (r)
-		return r;
-	memcpy((void *)(page + off), buf, len);
-	wind_flush_kernel_code((void *)page, PAGE_SIZE);
-	(void)wind_force_kernel_page_rw(page, false);
-	return 0;
+	return wind_patch_kernel_text(addr, buf, len);
 }
 
 
