@@ -18,7 +18,7 @@
 #define __NR_ioctl 29
 #endif
 
-static DEFINE_MUTEX(g_rt_chan_lock);
+static DEFINE_MUTEX(g_wind_chan_lock);
 static unsigned long g_slot;
 static unsigned long g_orig;
 
@@ -39,7 +39,7 @@ int wind_chan_install(unsigned long handler)
 	if (!handler)
 		return -EINVAL;
 
-	mutex_lock(&g_rt_chan_lock);
+	mutex_lock(&g_wind_chan_lock);
 	if (g_slot) {
 		r = -EBUSY;
 		goto out;
@@ -67,19 +67,19 @@ int wind_chan_install(unsigned long handler)
 	g_orig = orig;
 	g_slot = slot;
 out:
-	mutex_unlock(&g_rt_chan_lock);
+	mutex_unlock(&g_wind_chan_lock);
 	return r;
 }
 
 void wind_chan_remove(void)
 {
-	mutex_lock(&g_rt_chan_lock);
+	mutex_lock(&g_wind_chan_lock);
 	if (g_slot && g_orig)
 		wind_patch(g_slot, &g_orig, sizeof(g_orig));
 	g_slot = 0;
 	g_orig = 0;
 	wind_cfi_restore();
-	mutex_unlock(&g_rt_chan_lock);
+	mutex_unlock(&g_wind_chan_lock);
 }
 
 int wind_chan_state(void)

@@ -21,7 +21,7 @@
  * 四步：建可写别名(__set_fixmap) → 写 → 刷 I-cache + 无效化 TLB → 各核重新取指。
  */
 
-static DEFINE_MUTEX(g_rt_patch_lock);
+static DEFINE_MUTEX(g_wind_patch_lock);
 static int g_ng = -1;
 
 static int wind_check_ng(void)
@@ -85,9 +85,9 @@ static void wind_copy_via_fixmap(phys_addr_t pa, void *dst, size_t off, const u8
 	__set_fixmap(FIX_TEXT_POKE0, 0, __pgprot(0));
 }
 
-static void wind_patch_apply_cb(void *data)
+static int wind_patch_apply_cb(void *data)
 {
-	struct rt_patch_arg {
+	struct wind_patch_arg {
 		unsigned long va;
 		const void *buf;
 		size_t len;
@@ -109,9 +109,10 @@ static void wind_patch_apply_cb(void *data)
 	}
 	if (done != a->len) {
 		pr_err("wind: 补丁未完成 %zu/%zu va=%lx\n", done, a->len, a->va);
-		return;
+		return -EFAULT;
 	}
 	wind_patch_sync(a->va, a->len);
+	return 0;
 }
 
 int wind_text_patch_init(void)
@@ -136,9 +137,9 @@ int wind_text_patch(unsigned long va, const void *buf, size_t len)
 	a.buf = buf;
 	a.len = len;
 
-	mutex_lock(&g_rt_patch_lock);
+	mutex_lock(&g_wind_patch_lock);
 	r = stop_machine(wind_patch_apply_cb, &a, NULL);
-	mutex_unlock(&g_rt_patch_lock);
+	mutex_unlock(&g_wind_patch_lock);
 	return r;
 }
 
