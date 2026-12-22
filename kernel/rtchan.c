@@ -1,68 +1,85 @@
 #include <linux/module.h>
 #include <linux/kernel.h>
+#include <linux/mutex.h>
 #include <linux/errno.h>
 
 #include "rtchan.h"
 #include "rtcfi.h"
-#include "rtinsn.h"
+#include "rtmem.h"
 #include "memory.h"
 #include "sym.h"
 
 /*
- * 对照 RT 的 find_syscall_table / hook / hook_chain_install / hook_uninstall。
- * 通道只做一件事：把 sys_call_table[__NR_ioctl] 换成我们的处理函数。
+ * 对照 RT 的 find_syscall_table / hook / hook_uninstall 还原：
+ * 通道 = 把 sys_call_table[__NR_ioctl] 换成我们的处理函数。
  */
 
 #ifndef __NR_ioctl
 #define __NR_ioctl 29
 #endif
 
-static unsigned long g_slot;	/* &sys_call_table[__NR_ioctl] */
+static DEFINE_MUTEX(g_rt_chan_lock);
+static unsigned long g_slot;
 static unsigned long g_orig;
 
-static unsigned long rt_find_syscall_table(void)
+static int rt_patch(unsigned long va, const void *buf, size_t len)
 {
-	return wind_kallsyms_lookup_name("sys_call_table");
+#ifdef WIND_USE_RT_PATCH
+	return wind_rt_patch_text(va, buf, len);
+#else
+	return wind_patch_kernel_text(va, buf, len);
+#endif
 }
 
 int wind_rt_chan_install(unsigned long handler)
 {
-	unsigned long sct, slot;
-	int r;
+	unsigned long sct, slot, orig;
+	int r = 0;
 
-	if (g_slot)
-		return -EBUSY;
 	if (!handler)
 		return -EINVAL;
 
-	wind_rt_cfi_setup();
+	mutex_lock(&g_rt_chan_lock);
+	if (g_slot) {
+		r = -EBUSY;
+		goto out;
+	}
 
-	sct = rt_find_syscall_table();
-	if (!sct)
-		return -ENOENT;
+	sct = wind_kallsyms_lookup_name("sys_call_table");
+	if (!sct) {
+		r = -ENOENT;
+		goto out;
+	}
 
 	slot = sct + (unsigned long)__NR_ioctl * sizeof(unsigned long);
-	g_orig = *(unsigned long *)slot;
-	if (!g_orig)
-		return -EIO;
+	orig = *(unsigned long *)slot;
+	if (!orig) {
+		r = -EIO;
+		goto out;
+	}
 
-	/* 先定位再补，避免半写状态 */
-	r = wind_patch_kernel_text(slot, &handler, sizeof(handler));
+	wind_rt_cfi_setup();
+
+	r = rt_patch(slot, &handler, sizeof(handler));
 	if (r)
-		return r;
+		goto out;
 
+	g_orig = orig;
 	g_slot = slot;
-	return 0;
+out:
+	mutex_unlock(&g_rt_chan_lock);
+	return r;
 }
 
 void wind_rt_chan_remove(void)
 {
-	if (!g_slot || !g_orig)
-		return;
-	wind_patch_kernel_text(g_slot, &g_orig, sizeof(g_orig));
+	mutex_lock(&g_rt_chan_lock);
+	if (g_slot && g_orig)
+		rt_patch(g_slot, &g_orig, sizeof(g_orig));
 	g_slot = 0;
 	g_orig = 0;
 	wind_rt_cfi_restore();
+	mutex_unlock(&g_rt_chan_lock);
 }
 
 int wind_rt_chan_state(void)

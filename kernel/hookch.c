@@ -16,6 +16,9 @@
 #include "compat.h"
 #include "comm.h"
 #include "memory.h"
+#ifdef WIND_USE_RT_PATCH
+#include "rtmem.h"
+#endif
 #include "sym.h"
 #include "lic_core.h"
 #include "hookch.h"
@@ -334,7 +337,11 @@ asm(
  */
 static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
 {
+#ifdef WIND_USE_RT_PATCH
+	return wind_rt_patch_text(addr, buf, len);
+#else
 	return wind_patch_kernel_text(addr, buf, len);
+#endif
 }
 
 

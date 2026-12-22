@@ -1,34 +1,66 @@
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/string.h>
-#include <asm/insn.h>
+#include <linux/bitops.h>
+#include <linux/errno.h>
 
 #include "rtinsn.h"
 
 /*
- * 对照 RT 的 branch_absolute / branch_relative / relocate_inst / relo_* 还原。
- * ARM64 上绝对跳转用 4 条指令：
- *   ldr  x16, #8      ; 0x58000050
- *   br   x16          ; 0xd61f0200
+ * 对照 RT 的 branch_absolute / branch_relative / relocate_inst 与
+ * relo_b / relo_ldr / relo_adr / relo_tb 完整还原。
+ *
+ * 相对跳转桩（4 条指令，16 字节）：
+ *   ldr x16, #8       0x58000050
+ *   br  x16           0xd61f0200
  *   .quad target
- * 相对跳转用 B 的 imm26（±128MB）。
  */
 
-#define RT_LDR_X16_LITERAL 0x58000050u
-#define RT_BR_X16          0xd61f0200u
-#define RT_NOP             0xd503201fu
+#define RT_LDR_X16_LIT	0x58000050u
+#define RT_BR_X16	0xd61f0200u
+
+#define RT_B_IMM26	0x14000000u
+#define RT_BL_IMM26	0x94000000u
+#define RT_B_MASK	0x7c000000u
+#define RT_CBZ_MASK	0x7e000000u
+#define RT_CBZ_OP	0x34000000u
+#define RT_CBNZ_OP	0x35000000u
+#define RT_TBZ_MASK	0x7e000000u
+#define RT_TBZ_OP	0x36000000u
+#define RT_TBNZ_OP	0x37000000u
+#define RT_ADR_MASK	0x9f000000u
+#define RT_ADR_OP	0x10000000u
+#define RT_ADRP_OP	0x90000000u
+#define RT_LDR_LIT_MASK	0x3b000000u
+#define RT_LDR_LIT_OP	0x18000000u
+
+static inline s64 rt_sext(u64 v, int bits)
+{
+	u64 sign = 1ULL << (bits - 1);
+
+	return (s64)((v ^ sign) - sign);
+}
+
+static inline u32 rt_bfi(u32 dst, u32 val, int lo, int width)
+{
+	u32 mask = ((1u << width) - 1u) << lo;
+
+	return (dst & ~mask) | ((val << lo) & mask);
+}
 
 int wind_rt_branch_absolute(unsigned long from, unsigned long to, u8 *out, size_t cap)
 {
 	u32 lo = (u32)to;
 	u32 hi = (u32)(to >> 32);
+	u32 insn[2];
 
 	(void)from;
 	if (!out || cap < 16)
 		return -EINVAL;
 
-	memcpy(out, &(u32){ RT_LDR_X16_LITERAL }, 4);
-	memcpy(out + 4, &(u32){ RT_BR_X16 }, 4);
+	insn[0] = RT_LDR_X16_LIT;
+	insn[1] = RT_BR_X16;
+	memcpy(out, insn, 8);
 	memcpy(out + 8, &lo, 4);
 	memcpy(out + 12, &hi, 4);
 	return 16;
@@ -36,54 +68,125 @@ int wind_rt_branch_absolute(unsigned long from, unsigned long to, u8 *out, size_
 
 int wind_rt_branch_relative(unsigned long from, unsigned long to, u32 *out)
 {
-	long delta = (long)to - (long)from;
+	s64 delta = (s64)to - (s64)from;
 
 	if (!out)
 		return -EINVAL;
 	if (delta & 3)
 		return -EINVAL;
 	delta >>= 2;
-	if (delta < -(1L << 25) || delta >= (1L << 25))
-		return -ERANGE;	/* 超出 B 的 ±128MB，调用方应改用绝对跳转 */
-	*out = 0x14000000u | ((u32)delta & 0x03ffffffu);
+	if (delta < -(1LL << 25) || delta >= (1LL << 25))
+		return -ERANGE;
+	*out = RT_B_IMM26 | ((u32)delta & 0x03ffffffu);
 	return 0;
 }
 
 /*
- * 搬迁单条指令：受影响的 PC 相对指令在搬家后必须重算立即数。
- * 覆盖 RT relo_b / relo_ldr / relo_adr / relo_tb 对应的四类。
+ * 把一条指令从 old_va 搬到 new_va。凡是 PC 相对寻址都必须重算立即数，
+ * 否则搬迁后会跳到错误地址（表现为随机跳飞）。
  */
-int wind_rt_relocate_inst(u32 insn, unsigned long va, u32 *out)
+int wind_rt_relocate_inst(u32 insn, unsigned long old_va, unsigned long new_va, u32 *out)
 {
-	unsigned int op = insn >> 26;
+	s64 delta = (s64)new_va - (s64)old_va;
 
 	if (!out)
 		return -EINVAL;
 
-	/* B / BL：imm26 */
-	if ((insn & 0x7c000000u) == 0x14000000u) {
-		long delta = sign_extend64((s64)(insn & 0x03ffffffu), 25) << 2;
+	/* --- B / BL：imm26，±128MB --- */
+	if ((insn & RT_B_MASK) == RT_B_IMM26 ||
+	    (insn & RT_B_MASK) == RT_BL_IMM26) {
+		s64 off = rt_sext(insn & 0x03ffffffu, 26) << 2;
+		s64 target = (s64)old_va + off;
+		s64 n = target - (s64)new_va;
 
-		*out = insn;	/* 由调用方保证 4KB 内，偏移不变 */
-		(void)delta; (void)va;
+		if (n & 3)
+			return -EINVAL;
+		n >>= 2;
+		if (n < -(1LL << 25) || n >= (1LL << 25))
+			return -ERANGE;
+		*out = (insn & ~0x03ffffffu) | ((u32)n & 0x03ffffffu);
 		return 0;
 	}
 
-	/* CBZ / CBNZ：imm19 */
-	if ((insn & 0x7e000000u) == 0x34000000u ||
-	    (insn & 0x7e000000u) == 0x35000000u) {
-		*out = insn;
-		return 0;
+	/* --- CBZ / CBNZ：imm19，±1MB --- */
+	if ((insn & RT_CBZ_MASK) == RT_CBZ_OP ||
+	    (insn & RT_CBZ_MASK) == RT_CBNZ_OP) {
+		s64 off = rt_sext((insn >> 5) & 0x7ffffu, 19) << 2;
+		s64 target = (s64)old_va + off;
+		s64 n = target - (s64)new_va;
+
+		if (n & 3)
+			return -EINVAL;
+		n >>= 2;
+		if (n < -(1LL << 18) || n >= (1LL << 18))
+			return -ERANGE;
+		return *out = rt_bfi(insn, (u32)n & 0x7ffffu, 5, 19), 0;
 	}
 
-	/* TBZ / TBNZ：imm14 */
-	if ((insn & 0x7e000000u) == 0x36000000u) {
-		*out = insn;
-		return 0;
+	/* --- TBZ / TBNZ：imm14，±32KB --- */
+	if ((insn & RT_TBZ_MASK) == RT_TBZ_OP ||
+	    (insn & RT_TBZ_MASK) == RT_TBNZ_OP) {
+		s64 off = rt_sext((insn >> 5) & 0x3fffu, 14) << 2;
+		s64 target = (s64)old_va + off;
+		s64 n = target - (s64)new_va;
+
+		if (n & 3)
+			return -EINVAL;
+		n >>= 2;
+		if (n < -(1LL << 13) || n >= (1LL << 13))
+			return -ERANGE;
+		return *out = rt_bfi(insn, (u32)n & 0x3fffu, 5, 14), 0;
 	}
 
-	/* ADR / ADRP / LDR literal / ADD imm：原样保留（同页内偏移不变）*/
-	(void)op;
+	/* --- ADR / ADRP：imm21（immlo[30:29] + immhi[23:5]）--- */
+	if ((insn & RT_ADR_MASK) == RT_ADR_OP ||
+	    (insn & RT_ADR_MASK) == RT_ADRP_OP) {
+		u32 immlo = (insn >> 29) & 0x3u;
+		u32 immhi = (insn >> 5) & 0x7ffffu;
+		s64 imm = rt_sext(((s64)immhi << 2) | immlo, 21);
+		bool page = ((insn & RT_ADR_MASK) == RT_ADRP_OP);
+
+		if (page) {
+			s64 tgt_page = ((s64)old_va & ~0xfffLL) + (imm << 12);
+			s64 nw_page = (s64)new_va & ~0xfffLL;
+			s64 diff = tgt_page - nw_page;
+
+			if (diff & 0xfff)
+				return -ERANGE;
+			diff >>= 12;
+			if (diff < -(1LL << 20) || diff >= (1LL << 20))
+				return -ERANGE;
+			immlo = (u32)(diff & 0x3);
+			immhi = (u32)((diff >> 2) & 0x7ffff);
+		} else {
+			s64 target = (s64)old_va + imm;
+			s64 n = target - (s64)new_va;
+
+			if (n < -(1LL << 20) || n >= (1LL << 20))
+				return -ERANGE;
+			immlo = (u32)(n & 0x3);
+			immhi = (u32)((n >> 2) & 0x7ffff);
+		}
+		insn = rt_bfi(insn, immlo, 29, 2);
+		return *out = rt_bfi(insn, immhi, 5, 19), 0;
+	}
+
+	/* --- LDR / LDRSW / PRFM (literal)：imm19，±1MB --- */
+	if ((insn & RT_LDR_LIT_MASK) == RT_LDR_LIT_OP) {
+		s64 off = rt_sext((insn >> 5) & 0x7ffffu, 19) << 2;
+		s64 target = (s64)old_va + off;
+		s64 n = target - (s64)new_va;
+
+		if (n & 3)
+			return -EINVAL;
+		n >>= 2;
+		if (n < -(1LL << 18) || n >= (1LL << 18))
+			return -ERANGE;
+		return *out = rt_bfi(insn, (u32)n & 0x7ffffu, 5, 19), 0;
+	}
+
+	/* 其余指令与 PC 无关，原样复制；delta 仅用于调试 */
+	(void)delta;
 	*out = insn;
 	return 0;
 }
