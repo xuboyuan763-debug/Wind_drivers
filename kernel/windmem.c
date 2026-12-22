@@ -58,6 +58,22 @@ static void wind_patch_sync(unsigned long va, size_t len)
 	kick_all_cpus_sync();
 }
 
+/*
+ * virt_to_phys 只对线性映射有效。模块代码（vmalloc 区）用它算出来的
+ * 是垃圾物理地址，再通过 fixmap 写进去就会踩坏任意内存 → panic。
+ */
+static phys_addr_t wind_kva_to_pa(unsigned long va)
+{
+	if (is_vmalloc_or_module_addr((void *)va)) {
+		struct page *pg = vmalloc_to_page((void *)(va & PAGE_MASK));
+
+		if (!pg)
+			return 0;
+		return page_to_phys(pg) + (va & ~PAGE_MASK);
+	}
+	return virt_to_phys((void *)(va & PAGE_MASK));
+}
+
 static void wind_copy_via_fixmap(phys_addr_t pa, void *dst, size_t off, const u8 *src, size_t n)
 {
 	void *fx = (void *)fix_to_virt(FIX_TEXT_POKE0);
@@ -80,14 +96,20 @@ static void wind_patch_apply_cb(void *data)
 	unsigned long cur = a->va;
 
 	while (done < a->len) {
-		unsigned long page = cur & PAGE_MASK;
-		size_t off = (size_t)(cur - page);
+		size_t off = (size_t)(cur & ~PAGE_MASK);
 		size_t chunk = min_t(size_t, a->len - done, PAGE_SIZE - off);
-		phys_addr_t pa = virt_to_phys((void *)page);
+		phys_addr_t pa = wind_kva_to_pa(cur);
+
+		if (!pa)
+			break;
 
 		wind_copy_via_fixmap(pa, NULL, off, (const u8 *)a->buf + done, chunk);
 		done += chunk;
 		cur += chunk;
+	}
+	if (done != a->len) {
+		pr_err("wind: 补丁未完成 %zu/%zu va=%lx\n", done, a->len, a->va);
+		return;
 	}
 	wind_patch_sync(a->va, a->len);
 }
