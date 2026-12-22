@@ -37,6 +37,7 @@
 #include <asm/pgtable.h>
 #include <asm/memory.h>
 #include <asm/cacheflush.h>
+#include <linux/smp.h>
 #include <asm/sysreg.h>
 #define WIND_SELF_MAX (1u * 1024 * 1024)
 #define WIND_SELF_CHUNK (256u * 1024u)
@@ -728,6 +729,16 @@ int wind_patch_kernel_text(unsigned long va, const void *buf, size_t len)
 	} else {
 		pr_warn_once("wind: 解析不到 stop_machine, text 补丁退化为非串行写\n");
 		ret = wind_patch_apply(&c);
+	}
+	/*
+	 * RT 的 hook_patch_text 在写完文本后还做两件事，我们之前漏了：
+	 *   1) 按 VA 无效化 TLB（tlbi vaale1is）—— 否则其它核仍走旧映射
+	 *   2) kick_all_cpus_sync —— 让所有核重新取指
+	 * 缺这两步时，别的核可能取到半新半旧的指令流 → 非法指令 → panic 重启。
+	 */
+	if (!ret) {
+		flush_tlb_kernel_range(va, va + len);
+		kick_all_cpus_sync();
 	}
 	wind_patch_release(&c);
 	if (ret)

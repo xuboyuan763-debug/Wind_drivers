@@ -13,9 +13,9 @@
  *   5. 版本差异：5.x 有 .cfi_jt 跳板，6.x 用 KCFI，无跳板
  */
 
-int  rthook_install_ioctl(void);
-void rthook_remove_ioctl(void);
-int  rthook_state(void);
-const char *rthook_engine_name(void);
+int  windhook_install_ioctl(void);
+void windhook_remove_ioctl(void);
+int  windhook_state(void);
+const char *windhook_engine_name(void);
 
 #endif

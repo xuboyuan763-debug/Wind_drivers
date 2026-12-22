@@ -20,7 +20,7 @@
 #include "lic_core.h"
 #include "hookch.h"
 #include "resolve.h"
-#include "rthook.h"
+#include "windhook.h"
 
 /*
  * 驱动侧不再读取授权串：授权校验只在刷入器（tools/flasher）里做，
@@ -91,7 +91,14 @@ static int chan_install = 1;
 module_param_named(chan_install, chan_install, int, 0444);
 MODULE_PARM_DESC(chan_install, "0=不安装任何 hook 1=安装通道(默认)");
 
-static int hook_engine = 4;
+/*
+ * 默认走表钩子（engine 3）：只改 sys_call_table 里的一个函数指针，
+ * 属于数据段写入，不碰可执行文本。
+ * engine 4/0 的 windhook 会在 __arm64_sys_ioctl(.cfi_jt) 里写跳转，
+ * 那是改内核文本 —— 带 Gunyah(EL2) 的机器会被 stage-2 写保护拦下，
+ * 因此改为显式指定 hook_engine=4 才启用。
+ */
+static int hook_engine = 3;
 module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine,
 	"3=改写 sys_call_table(默认,最彻底) 1=仅kretprobe 2=仅内联 0=表->内联->kprobe");
@@ -377,7 +384,9 @@ static int table_install(void)
 	}
 	wind_table_orig = g_sct_orig;
 
+	wind_hook_stage("tbl-patch-enter");
 	r = wind_patch_kernel_text(slot, &shim, sizeof(shim));
+	wind_hook_stage("tbl-patch-done");
 	if (r) {
 		hook_log(PFX "改写 sys_call_table 失败 %d\n", r);
 		return r;
@@ -525,9 +534,9 @@ int wind_hook_install(void)
 	tbl_ret = -9999;
 	kp_ret = -9999;
 	if (hook_engine == 4 || hook_engine == 0) {
-		if (rthook_install_ioctl() == 0) {
+		if (windhook_install_ioctl() == 0) {
 			g_engine = "rt";
-			strscpy(g_chan_engine, rthook_engine_name(), sizeof(g_chan_engine));
+			strscpy(g_chan_engine, windhook_engine_name(), sizeof(g_chan_engine));
 			wind_hook_stage("rt-ok");
 			return 0;
 		}
@@ -582,7 +591,7 @@ void wind_hook_remove(void)
 	 */
 	WRITE_ONCE(g_on, false);
 	synchronize_rcu();
-	rthook_remove_ioctl();
+	windhook_remove_ioctl();
 	table_remove();
 	if (g_krp.kp.addr) {
 		unregister_kretprobe(&g_krp);

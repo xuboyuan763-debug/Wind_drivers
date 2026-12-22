@@ -10,13 +10,13 @@
 #include "sym.h"
 #include "comm.h"
 #include "hookch.h"
-#include "rthook.h"
+#include "windhook.h"
 #include "brkbp.h"
 #include "vten.h"
 
 /*
  * rt 跳板引擎开关：该引擎的透传路径还没补 trampoline（详见
- * rthook_install_ioctl() 的注释），装上去会让普通 ioctl 无限递归或丢 prologue，
+ * windhook_install_ioctl() 的注释），装上去会让普通 ioctl 无限递归或丢 prologue，
  * 所以默认关闭，装也只会返回 -ENOENT，让上层回退到内联 / kretprobe。
  */
 static int rt_hook_enable;
@@ -71,7 +71,7 @@ static const u32 rt_stub[4] __attribute__((aligned(8))) = {
 };
 
 /* 运行时分发入口：x0 = pt_regs*，与 RT 的 sys_ioctl hook 同构 */
-long rthook_ioctl_entry(const struct pt_regs *regs)
+long windhook_ioctl_entry(const struct pt_regs *regs)
 {
 	unsigned long fd = regs->regs[0];
 	void __user *uptr = (void __user *)regs->regs[1];
@@ -87,7 +87,7 @@ long rthook_ioctl_entry(const struct pt_regs *regs)
 }
 
 /*
- * 生成跳转补丁：把 target 入口换成跳到 rthook_ioctl_entry
+ * 生成跳转补丁：把 target 入口换成跳到 windhook_ioctl_entry
  * 与 RT 一样使用 16 字节绝对跳转（超出 ±128MB 也能用）
  */
 static int rt_patch_entry(unsigned long target, unsigned long dest)
@@ -124,7 +124,7 @@ static unsigned long resolve_sys_ioctl(void)
 	return 0;
 }
 
-int rthook_install_ioctl(void)
+int windhook_install_ioctl(void)
 {
 	unsigned long target;
 	int r;
@@ -153,7 +153,7 @@ int rthook_install_ioctl(void)
 	g_target = target;
 	g_orig = target;
 
-	r = rt_patch_entry(target, (unsigned long)rthook_ioctl_entry);
+	r = rt_patch_entry(target, (unsigned long)windhook_ioctl_entry);
 	if (r)
 		return r;
 
@@ -161,7 +161,7 @@ int rthook_install_ioctl(void)
 	return 0;
 }
 
-void rthook_remove_ioctl(void)
+void windhook_remove_ioctl(void)
 {
 	if (!READ_ONCE(g_on) || !g_target)
 		return;
@@ -171,9 +171,9 @@ void rthook_remove_ioctl(void)
 	g_target = 0;
 }
 
-int rthook_state(void) { return READ_ONCE(g_on) ? 1 : 0; }
+int windhook_state(void) { return READ_ONCE(g_on) ? 1 : 0; }
 
-const char *rthook_engine_name(void)
+const char *windhook_engine_name(void)
 {
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 0, 0)
 	return "rt-kcfi";
