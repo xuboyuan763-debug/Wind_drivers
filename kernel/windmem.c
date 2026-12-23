@@ -22,6 +22,14 @@
  */
 
 static DEFINE_MUTEX(g_wind_patch_lock);
+
+/*
+ * __set_fixmap 在部分设备内核没有导出，直接调用会让 insmod 报
+ * Unknown symbol。这里用 kallsyms 解析函数指针；取不到就让
+ * wind_text_patch 返回 -EOPNOTSUPP，由调用方回退到 wind_patch_kernel_text。
+ */
+typedef void (*wind_set_fixmap_fn)(enum fixed_addresses, phys_addr_t, pgprot_t);
+static wind_set_fixmap_fn g_set_fixmap;
 static int g_ng = -1;
 
 static int wind_check_ng(void)
@@ -64,13 +72,16 @@ static void wind_patch_sync(unsigned long va, size_t len)
  */
 static phys_addr_t wind_kva_to_pa(unsigned long va)
 {
-	if (is_vmalloc_or_module_addr((void *)va)) {
-		struct page *pg = vmalloc_to_page((void *)(va & PAGE_MASK));
+	struct page *pg;
 
-		if (!pg)
-			return 0;
+	/*
+	 * 不用 is_vmalloc_or_module_addr：它在部分设备内核上没有导出，
+	 * 直接引用会让 insmod 报 Unknown symbol。
+	 * vmalloc_to_page 是导出的，且对线性映射返回 NULL，正好用来判别。
+	 */
+	pg = vmalloc_to_page((void *)(va & PAGE_MASK));
+	if (pg)
 		return page_to_phys(pg) + (va & ~PAGE_MASK);
-	}
 	return virt_to_phys((void *)(va & PAGE_MASK));
 }
 
@@ -79,10 +90,10 @@ static void wind_copy_via_fixmap(phys_addr_t pa, void *dst, size_t off, const u8
 	void *fx = (void *)fix_to_virt(FIX_TEXT_POKE0);
 
 	(void)dst;
-	__set_fixmap(FIX_TEXT_POKE0, pa, PAGE_KERNEL);
+	g_set_fixmap(FIX_TEXT_POKE0, pa, PAGE_KERNEL);
 	memcpy((u8 *)fx + off, src, n);
 	/* 解除 fixmap：物理地址 0 + 无权限 */
-	__set_fixmap(FIX_TEXT_POKE0, 0, __pgprot(0));
+	g_set_fixmap(FIX_TEXT_POKE0, 0, __pgprot(0));
 }
 
 static int wind_patch_apply_cb(void *data)
@@ -117,6 +128,13 @@ static int wind_patch_apply_cb(void *data)
 
 int wind_text_patch_init(void)
 {
+	long v;
+
+	if (!g_set_fixmap) {
+		v = wind_resolve_sym("__set_fixmap");
+		if (v)
+			g_set_fixmap = (wind_set_fixmap_fn)v;
+	}
 	(void)wind_check_ng();
 	return 0;
 }
@@ -132,6 +150,12 @@ int wind_text_patch(unsigned long va, const void *buf, size_t len)
 
 	if (!va || !buf || !len)
 		return -EINVAL;
+	if (!g_set_fixmap) {
+		/* 内核没导出 __set_fixmap：不冒险，交调用方回退 */
+		wind_text_patch_init();
+		if (!g_set_fixmap)
+			return -EOPNOTSUPP;
+	}
 
 	a.va = va;
 	a.buf = buf;

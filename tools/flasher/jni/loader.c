@@ -13,8 +13,19 @@
 #include "inflate.h"
 #include <unistd.h>
 #include <sys/syscall.h>
+/*
+ * syscall 号按架构区分：313/319 是 x86_64 的值，
+ * aarch64 上 finit_module=273、memfd_create=279。
+ * 用错号会返回 ENOENT，看起来像"文件不存在"，实际是调错了系统调用。
+ */
+#if defined(__aarch64__)
+#ifndef __NR_finit_module
+#define __NR_finit_module 273
+#endif
+#else
 #ifndef __NR_finit_module
 #define __NR_finit_module 313
+#endif
 #endif
 #include "chacha20.h"
 
@@ -510,8 +521,14 @@ int wind_payload_load_mem(const char *params)
 		return WPE_BAD_SIZE;
 	}
 
+#if defined(__aarch64__)
+#ifndef __NR_memfd_create
+#define __NR_memfd_create 279
+#endif
+#else
 #ifndef __NR_memfd_create
 #define __NR_memfd_create 319
+#endif
 #endif
 	fd = (int)syscall(__NR_memfd_create, "wind", 1 /* MFD_CLOEXEC */);
 	if (fd < 0) {

@@ -338,10 +338,13 @@ asm(
 static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
 {
 #ifdef WIND_USE_WINDPATCH
-	return wind_text_patch(addr, buf, len);
-#else
-	return wind_patch_kernel_text(addr, buf, len);
+	int r = wind_text_patch(addr, buf, len);
+
+	/* 内核没导出 __set_fixmap 时优雅退化，不用半成品状态继续 */
+	if (r != -EOPNOTSUPP)
+		return r;
 #endif
+	return wind_patch_kernel_text(addr, buf, len);
 }
 
 
