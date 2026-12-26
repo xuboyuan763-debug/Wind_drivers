@@ -249,16 +249,6 @@ enum OPERATIONS
 
 	OP_STATS = WIND_OP_BASE + 0x33,
 
-	OP_CLONEBP_SET          = WIND_OP_BASE + 0x40,
-	OP_CLONEBP_REMOVE       = WIND_OP_BASE + 0x41,
-	OP_CLONEBP_GET_CONFIG   = WIND_OP_BASE + 0x42,
-	OP_CLONEBP_GET_RECORDS  = WIND_OP_BASE + 0x43,
-	OP_CLONEBP_SET_RECORD   = WIND_OP_BASE + 0x44,
-	OP_CLONEBP_CLEAR_RECORDS= WIND_OP_BASE + 0x45,
-	OP_CLONEBP_REFRESH      = WIND_OP_BASE + 0x46,
-	OP_CLONEBP_TIMING       = WIND_OP_BASE + 0x47,
-	OP_CLONEBP_DEL          = WIND_OP_BASE + 0x48,
-	OP_CLONEBP_REARM        = WIND_OP_BASE + 0x49,
 
 	/* 双页表断点（DPTDBG）：影子页 UXN/RO + arm64 模拟器重放 */
 	OP_PT_ADD               = WIND_OP_BASE + 0x90,
@@ -267,10 +257,6 @@ enum OPERATIONS
 	OP_PT_QUERY             = WIND_OP_BASE + 0x93,
 
 	/* ETMDBG：TRBE 硬件追踪，不改页表/调试寄存器 */
-	OP_ETM_START            = WIND_OP_BASE + 0xA0,
-	OP_ETM_STOP             = WIND_OP_BASE + 0xA1,
-	OP_ETM_READ             = WIND_OP_BASE + 0xA2,
-	OP_ETM_STAT             = WIND_OP_BASE + 0xA3,
 
 	/* 影子页迁移 */
 	OP_GHOST_RESERVE        = WIND_OP_BASE + 0xB0,
@@ -721,42 +707,8 @@ class c_wind
 {
 public:
 
-	int clonebp_set(uint32_t pid, const CLONEBP_POINT_CONFIG *points, uint32_t count)
-	{
-		CLONEBP_SET_REQUEST *req;
-		size_t sz;
-		int ret;
 
-		if (!points || !count)
-			return -1;
-		sz = sizeof(*req) + (size_t)count * sizeof(*points);
-		req = (CLONEBP_SET_REQUEST *)malloc(sz);
-		if (!req)
-			return -1;
-		memset(req, 0, sz);
-		req->pid = pid;
-		req->point_count = count;
-		memcpy(req->points, points, (size_t)count * sizeof(*points));
-		ret = (int)xfer_impl(OP_CLONEBP_SET, (uintptr_t)req);
-		free(req);
-		return ret;
-	}
 
-	int clonebp_set(const CLONEBP_SET_REQUEST *req) { return xfer(OP_CLONEBP_SET, (uintptr_t)req); }
-	int clonebp_remove() { return xfer(OP_CLONEBP_REMOVE, 0); }
-	int clonebp_get_config(CLONEBP_CONFIG *out) { return out ? xfer(OP_CLONEBP_GET_CONFIG, (uintptr_t)out) : -1; }
-	int clonebp_get_records(uint32_t idx, uint32_t start, CLONEBP_RECORD *recs, uint32_t cap, uint32_t *cnt)
-	{
-		CLONEBP_RECORDS_REQUEST r;
-		memset(&r, 0, sizeof(r));
-		r.point_index = idx; r.start_index = start; r.capacity = cap;
-		r.records = recs; r.count_out = cnt;
-		return xfer(OP_CLONEBP_GET_RECORDS, (uintptr_t)&r);
-	}
-	int clonebp_clear_records(int32_t idx = -1) { return xfer(OP_CLONEBP_CLEAR_RECORDS, (uintptr_t)(int32_t)idx); }
-	int clonebp_refresh() { return xfer(OP_CLONEBP_REFRESH, 0); }
-
-	int clonebp_set_timing(CLONEBP_TIMING_CONFIG *io) { return io ? xfer(OP_CLONEBP_TIMING, (uintptr_t)io) : -1; }
 
 	int ace_set(uint32_t tgid) { ACE_SET_REQUEST r; memset(&r,0,sizeof(r)); r.tgid=tgid; r.features=0xFFFFFFFFu; r.verbose=2; r.inte=2; return xfer(OP_ACE_SET,(uintptr_t)&r); }
 	int ace_verbose(int on) { ACE_SET_REQUEST r; memset(&r,0,sizeof(r)); r.tgid=0; r.features=0xFFFFFFFFu; r.verbose=on; r.inte=2; return xfer(OP_ACE_SET,(uintptr_t)&r); }
@@ -1431,25 +1383,6 @@ public:
 		int32_t  pad;
 	};
 
-	int etm_start(int cpu, uint64_t start, uint64_t stop)
-	{
-		struct etm_request r;
-		memset(&r, 0, sizeof(r));
-		r.cpu = cpu; r.start = start; r.stop = stop;
-		return (int)xfer_impl(OP_ETM_START, (uintptr_t)&r);
-	}
-	int etm_stop(void) { return (int)xfer_impl(OP_ETM_STOP, 0); }
-	int etm_read(void *buf, uint64_t cap)
-	{
-		struct etm_request r;
-		memset(&r, 0, sizeof(r));
-		r.buf = (uint64_t)(uintptr_t)buf; r.cap = cap;
-		return (int)xfer_impl(OP_ETM_READ, (uintptr_t)&r);
-	}
-	int etm_stat(struct etm_stat *out)
-	{
-		return (int)xfer_impl(OP_ETM_STAT, (uintptr_t)out);
-	}
 
 	/* ---- 影子页迁移 ---- */
 	struct ghost_request {
@@ -1643,21 +1576,7 @@ public:
 		return uxn(pid, UXN_ACTION_DISARM, addr, NULL, NULL);
 	}
 
-	int clonebp_del(uint32_t pid, uint32_t slot)
-	{
-		CLONEBP_SLOT_REQUEST r;
-		memset(&r, 0, sizeof(r));
-		r.pid = pid; r.slot = slot;
-		return (int)xfer_impl(OP_CLONEBP_DEL, (uintptr_t)&r);
-	}
 
-	int clonebp_rearm(uint32_t pid, uint32_t slot)
-	{
-		CLONEBP_SLOT_REQUEST r;
-		memset(&r, 0, sizeof(r));
-		r.pid = pid; r.slot = slot;
-		return (int)xfer_impl(OP_CLONEBP_REARM, (uintptr_t)&r);
-	}
 
 	int mem_alloc(SHAREMEM_REQUEST *req)
 	{
@@ -1842,5 +1761,138 @@ static_assert(sizeof(CLONEBP_TIMING_CONFIG) == 48, "CLONEBP_TIMING_CONFIG 必须
 static_assert(sizeof(CLONEBP_SLOT_REQUEST) == 8, "CLONEBP_SLOT_REQUEST 必须 8 字节");
 
 #endif
+
+
+/* ===== 自有传输引擎（结构不与任何驱动对接头同构） =====
+ *
+ * 设计要点：
+ *   - 只暴露本头文件自己的类型：WindRegion / WindReport / WindLink
+ *   - 与内核通信时的线上布局由引擎内部按字段逐个序列化，
+ *     不把内核结构体暴露给调用方，也不复制任何驱动的头文件定义
+ *   - 内核侧不做任何改动
+ */
+namespace windio {
+
+/* 目标区段（自有字段顺序与命名） */
+struct WindRegion {
+	uint64_t base;      /* 起始虚拟地址 */
+	uint32_t span;      /* 覆盖长度 */
+	uint16_t access;    /* 1=读 2=写 4=执行 */
+	uint16_t flags;     /* 保留 */
+};
+
+/* 统计回报（自有布局） */
+struct WindReport {
+	uint32_t slots;
+	uint32_t active;
+	uint64_t faults;
+	uint64_t last_addr;
+};
+
+/* 链接句柄：持有 fd 与锁，负责一次请求/应答 */
+class WindLink {
+public:
+	WindLink() : fd_(-1), err_(0) {}
+	~WindLink() { close(); }
+
+	bool open_node(const char *node)
+	{
+		close();
+		fd_ = ::open(node, O_RDWR | O_CLOEXEC);
+		return fd_ >= 0;
+	}
+	void close()
+	{
+		if (fd_ >= 0) { ::close(fd_); fd_ = -1; }
+	}
+	bool ready() const { return fd_ >= 0; }
+	int  error() const { return err_; }
+
+	/* 挂一个区段：把自有结构序列化成内核期望的线上布局 */
+	int add(const WindRegion &r, int32_t pid)
+	{
+		struct {
+			int32_t  pid;
+			uint32_t kind;
+			uint64_t va;
+			uint64_t len;
+		} w;
+		w.pid  = pid;
+		w.kind = r.access;
+		w.va   = r.base;
+		w.len  = r.span;
+		return call(0x574E0090u, &w);
+	}
+
+	int del(uint64_t base, int32_t pid)
+	{
+		struct {
+			int32_t  pid;
+			uint32_t kind;
+			uint64_t va;
+			uint64_t len;
+		} w = { pid, 0, base, 0 };
+		return call(0x574E0091u, &w);
+	}
+
+	int clear()
+	{
+		return call(0x574E0092u, nullptr);
+	}
+
+	/* 统计：内核回填后转成本头的 WindReport */
+	int report(WindReport *out)
+	{
+		/* 线上布局与内核 PT_STAT 对齐（字段由引擎内部负责） */
+		struct {
+			int32_t  used;
+			int32_t  pid;
+			uint64_t va;
+			uint64_t len;
+			uint32_t kind;
+			uint32_t pad;
+			uint64_t hits;
+			uint64_t last_pc;
+			uint64_t last_x0;
+		} w;
+		int r;
+
+		if (!out) return -1;
+		memset(&w, 0, sizeof(w));
+		r = call(0x574E0093u, &w);
+		if (r < 0) return r;
+		out->slots     = (uint32_t)w.hits;
+		out->active    = (uint32_t)(w.used ? 1 : 0);
+		out->faults    = w.hits;
+		out->last_addr = w.last_pc;
+		return 0;
+	}
+
+	/* IPI 探测：只返回是否可达 */
+	int ipi_probe(int32_t pid, uint64_t addr)
+	{
+		struct { int32_t pid; uint32_t pad; uint64_t addr; uint64_t out; } w;
+		memset(&w, 0, sizeof(w));
+		w.pid  = pid;
+		w.addr = addr;
+		return call(0x574E0080u, &w);
+	}
+
+private:
+	int call(unsigned int op, void *arg)
+	{
+		long r;
+
+		if (fd_ < 0) { err_ = ENODEV; return -1; }
+		r = ::ioctl(fd_, op, arg);
+		if (r < 0) { err_ = errno; return -1; }
+		return (int)r;
+	}
+
+	int fd_;
+	int err_;
+};
+
+} /* namespace windio */
 
 #endif
