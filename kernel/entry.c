@@ -136,9 +136,14 @@ MODULE_PARM_DESC(diag, "最近一次 remove 的 PTE 还原诊断");
  *   ace_init     → 注册 kretprobe（改内核文本）
  * 这些子系统本身没问题，之前会崩是因为 wind_patch_kernel_text 缺
  * TLB 无效化与跨核重新取指（已修，见 memory.c）。
- * 现在恢复默认 level 1..3 全开。
+ * 默认 0：只做符号解析与授权校验，不建通道、不装任何 hook。
+ * 目的是让"刷入即崩"能被切成两段定位：
+ *   insmod               → 只跑 sym/lic，崩就说明在这两步
+ *   insmod init_level=1  → 再建通道
+ *   insmod init_level=2  → 再拉 windcfg/sharemem/ipibp/pt
+ *   insmod init_level=3  → 再拉 pagehook/ace
  */
-static int init_level = 3;
+static int init_level;
 module_param_named(init_level, init_level, int, 0444);
 MODULE_PARM_DESC(init_level,
 	"初始化层级: 0=sym+lic(最小) 1=+通道 2=+cfg/sharemem/ipibp 3=全部(默认)");
@@ -591,12 +596,14 @@ static int __init driver_entry(void)
 	printk(KERN_INFO "wind: layout2 mm_struct.pgd=%zu  (编译期值; 设备侧真值用 tools/btf_offsets.py 量)\n",
 	       offsetof(struct mm_struct, pgd));
 	wind_hook_stage("entry");
+	printk(KERN_ERR "wind: 即将 sym_init\n");
 	ret = wind_sym_init();
 	if (ret) {
 		wind_hook_stage("sym-fail");
 		return ret;
 	}
 	wind_hook_stage("sym-ok");
+	printk(KERN_ERR "wind: 即将 lic_init\n");
 	ret = wind_lic_init();
 	if (ret) {
 		wind_hook_stage("lic-fail");

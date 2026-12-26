@@ -102,6 +102,15 @@ MODULE_PARM_DESC(chan_install, "0=不安装任何 hook 1=安装通道(默认)");
  * 因此改为显式指定 hook_engine=4 才启用。
  */
 static int hook_engine = 3;
+
+/*
+ * 新补丁路径（fixmap + 四步同步）默认关闭：
+ * 尚未在真机验证，出问题会在 insmod 阶段表现为卡死重启。
+ * 需要验证时显式 insmod windpatch=1。
+ */
+static int windpatch_enable;
+module_param_named(windpatch, windpatch_enable, int, 0644);
+MODULE_PARM_DESC(windpatch, "1=用 fixmap 补丁路径 0=默认补丁路径(默认)");
 module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine,
 	"3=改写 sys_call_table(默认,最彻底) 1=仅kretprobe 2=仅内联 0=表->内联->kprobe");
@@ -149,6 +158,12 @@ static void chan_key_build(void)
 void wind_hook_stage(const char *s)
 {
 	strscpy(g_chan_stage, s, sizeof(g_chan_stage));
+	/*
+	 * 必须真的打出来：卡死重启后 dmesg 会被清空，
+	 * 只有崩之前落进 ring buffer 的 printk 才有机会被 pstore/ramoops 保留。
+	 * 这里的每一条都是定位崩点的坐标。
+	 */
+	printk(KERN_ERR "wind: stage=%s\n", s);
 }
 
 void wind_hook_chan_key(const u8 **key, unsigned int *len)
@@ -338,11 +353,13 @@ asm(
 static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
 {
 #ifdef WIND_USE_WINDPATCH
-	int r = wind_text_patch(addr, buf, len);
+	if (READ_ONCE(windpatch_enable)) {
+		int r = wind_text_patch(addr, buf, len);
 
-	/* 内核没导出 __set_fixmap 时优雅退化，不用半成品状态继续 */
-	if (r != -EOPNOTSUPP)
-		return r;
+		if (r != -EOPNOTSUPP)
+			return r;
+		pr_warn_once("wind: windpatch 不可用(%d), 回退默认补丁\n", r);
+	}
 #endif
 	return wind_patch_kernel_text(addr, buf, len);
 }
