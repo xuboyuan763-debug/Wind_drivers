@@ -4,6 +4,16 @@
 #include <linux/types.h>
 
 /*
+ * 结构体布局照原版 ABI（从 DWARF 核对字段偏移）。
+ *
+ * 协议分区（避免与 RT 对接头冲突）：
+ *   原版 RT ：ioctl cmd = 0x259 + op（op 0..0x1d）
+ *   本驱动  ：ioctl cmd = WIND_OP_BASE(0x574E0000) + op
+ * 我们只实现自己这套，不复刻 0x259 段；原版命令字仅作逆向参考，
+ * 本文件不定义任何 0x259 相关符号，防止被代码误用。
+ * 对应操作码见 comm.h：OP_READ_MEM/OP_WRITE_MEM/OP_MODULE_BASE/OP_STATS/
+ * OP_BRK_ARM/OP_BRK_DISARM/OP_BRK_HITS/OP_BRK_CLEAR。
+ *
  * 原版通道协议 ABI。
  * 全部结构与偏移来自原版模块的 DWARF（.debug_info），不是推测：
  *   HOOK_ATTACH 16 / HOOK_STATUS 72 / COPY_MEMORY 32 / MODULE_BASE 32
@@ -14,9 +24,6 @@
  * 由 my_sys_ioctl_replace 的 sub w9,#0x259 / cmp w9,#0x1d 确认。
  */
 
-#define WIND_CMD_BASE	0x259
-#define WIND_CMD_MAX	0x1d
-#define WIND_OP(cmd)	((cmd) - WIND_CMD_BASE)
 
 /* 断点类型 */
 #define WIND_BP_EXEC	0
@@ -108,37 +115,5 @@ struct wind_abi_set_rot {
  * 操作码 → 原版处理函数（由 my_sys_ioctl_replace 的跳表 .rodata+0x3a48
  * 解出 30 项，再逐个看各 case 的调用目标确认）。
  */
-enum wind_abi_op {
-	WIND_OP0  = 0x0,	/* 无独立调用，走状态查询分支 */
-	WIND_OP1  = 0x1,	/* write_process_memory        写进程内存 */
-	WIND_OP2  = 0x2,	/* 模块基址查询 */
-	WIND_OP3  = 0x3,	/* get_hw_bp_hits              硬件断点命中 */
-	WIND_OP4  = 0x4,	/* enable_hw_bp */
-	WIND_OP5  = 0x5,	/* enable_hw_bp */
-	WIND_OP6  = 0x6,	/* disable_hw_bp */
-	WIND_OP7  = 0x7,
-	WIND_OP8  = 0x8,	/* install_hw_bp */
-	WIND_OP9  = 0x9,	/* get_hw_bp_hits */
-	WIND_OP10 = 0xa,	/* enable_hw_bp */
-	WIND_OP11 = 0xb,	/* clear_all_hw_bps + touch_destroy */
-	WIND_OP12 = 0xc,	/* disable_hw_bp */
-	WIND_OP13 = 0xd,
-	WIND_OP14 = 0xe,	/* hook_do_attach              挂接 */
-	WIND_OP15 = 0xf,	/* hook_do_detach + hook_set_rot */
-	WIND_OP16 = 0x10,	/* hook_set_rot */
-	WIND_OP17 = 0x11,	/* hook_get_status */
-	WIND_OP18 = 0x12,	/* hook_get_status */
-	WIND_OP19 = 0x13,	/* read_process_memory         读进程内存 */
-	WIND_OP20 = 0x14,
-	WIND_OP21 = 0x15,	/* install_brk_bp */
-	WIND_OP22 = 0x16,	/* get_brk_bp_hits */
-	WIND_OP23 = 0x17,	/* enable_brk_bp */
-	WIND_OP24 = 0x18,	/* clear_all_brk_bps + clear_all_hw_bps */
-	WIND_OP25 = 0x19,	/* disable_brk_bp */
-	WIND_OP26 = 0x1a,	/* update_brk_tracking + clear */
-	WIND_OP27 = 0x1b,	/* shushu_touch_init */
-	WIND_OP28 = 0x1c,	/* shushu_touch_init */
-	WIND_OP29 = 0x1d,	/* shushu_touch_destroy */
-};
 
 #endif
