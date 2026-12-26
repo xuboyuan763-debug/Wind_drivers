@@ -107,3 +107,16 @@ ccflags-y += -UDEBUG
 # 4.19 的 binutils ld 对可重定位(.ko)链接要求显式 -e/-u 根符号，
 # 加了这个参数会直接报 "requires a defined symbol root"。
 # 体积压缩交给 -ffunction-sections 与载荷 gzip。
+
+# ---- 消除 modpost 的三个软浮点符号与两个 CFI 运行期符号 ----
+# 1) 无条件剥离 -mgeneral-regs-only：否则 float 运算会退化成 libgcc 调用
+#    （__floatsisf / __divsf3），内核不导出这些符号。
+KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
+ccflags-y += $(call cc-option,-mno-general-regs-only,)
+# 2) 禁止把 a*b+c 合成为 fma：arm64 的 fmaf 是库函数，内核没有导出。
+ccflags-y += $(call cc-option,-ffp-contract=off,)
+# 3) 模块自身不做 CFI 间接调用插桩：可消除 __cfi_slowpath 与
+#    __ubsan_handle_cfi_check_fail_abort 两个未定义符号。
+#    内核侧对 mod->init/cleanup 的 CFI 校验仍走 __cfi_jt_ 跳板，不受影响。
+ccflags-y += $(call cc-option,-fno-sanitize=cfi-icall,)
+ccflags-y += $(call cc-option,-fno-sanitize=cfi,)

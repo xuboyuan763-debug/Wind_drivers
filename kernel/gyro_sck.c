@@ -77,18 +77,26 @@ static void sck_rewrite(struct sensor_event_k *e)
 	float o[3];
 	int i;
 
-	s[0] = g_cfg.sx / 1000.0f;
-	s[1] = g_cfg.sy / 1000.0f;
-	s[2] = g_cfg.sz / 1000.0f;
-	o[0] = g_cfg.ox / 1000.0f;
-	o[1] = g_cfg.oy / 1000.0f;
-	o[2] = g_cfg.oz / 1000.0f;
+	/*
+	 * 用乘法代替除法：x/1000.0f 会生成 __divsf3（libgcc 软浮点），
+	 * 内核不导出该符号，modpost 会报 undefined。乘 0.001f 是硬件 fmul。
+	 * 同时把 multiply-add 拆成两步，避免被合成 fmaf。
+	 */
+	s[0] = g_cfg.sx * 0.001f;
+	s[1] = g_cfg.sy * 0.001f;
+	s[2] = g_cfg.sz * 0.001f;
+	o[0] = g_cfg.ox * 0.001f;
+	o[1] = g_cfg.oy * 0.001f;
+	o[2] = g_cfg.oz * 0.001f;
 
 	for (i = 0; i < 3; i++) {
 		if (g_cfg.silence)
 			e->data[i] = 0.0f;
-		else
-			e->data[i] = e->data[i] * s[i] + o[i];
+		else {
+			float t = e->data[i] * s[i];
+
+			e->data[i] = t + o[i];
+		}
 	}
 }
 
