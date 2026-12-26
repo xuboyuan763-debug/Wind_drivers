@@ -22,89 +22,6 @@
 
 
 
-/* ===== 通道数据结构（与 kernel/windabi.h 逐字节一致，偏移已核对） ===== */
-#pragma pack(push, 1)
-struct wind_abi_attach {           /* 16 */
-	uint32_t pid;               /*  0 */
-	uint64_t target_addr;       /*  8 */
-};
-
-struct wind_abi_status {           /* 72 */
-	uint8_t  active;           /*  0 */
-	uint8_t  armed;            /*  1 */
-	uint32_t pid;              /*  4 */
-	uint64_t vaddr;            /*  8 */
-	uint64_t target_addr;      /* 16 */
-	float    rot[3];           /* 24 */
-	float    stack_rot[3];     /* 36 */
-	uint32_t stack_count;      /* 48 */
-	uint32_t stack_offset;     /* 52 */
-	uint64_t hit_count;        /* 56 */
-	uint64_t captured_x0;      /* 64 */
-};
-
-struct wind_abi_copy_mem {         /* 32 */
-	uint32_t pid;              /*  0 */
-	uint64_t addr;             /*  8 */
-	uint64_t buffer;           /* 16 */
-	uint64_t size;             /* 24 */
-};
-
-struct wind_abi_module_base {      /* 32 */
-	uint32_t pid;              /*  0 */
-	char    *name;             /*  8 */
-	uint64_t base;             /* 16 */
-	uint32_t index;            /* 24 */
-};
-
-struct wind_abi_read_reg {         /* 24 */
-	uint32_t reg_idx;          /*  0 */
-	uint64_t value;            /*  8 */
-	uint64_t hit_count;        /* 16 */
-};
-
-struct wind_abi_regs {             /* 272 */
-	uint64_t regs[31];         /*  0 */
-	uint64_t sp;               /* 248 */
-	uint64_t pc;               /* 256 */
-	uint64_t pstate;           /* 264 */
-};
-
-struct wind_abi_brk_info {         /* 360 */
-	uint32_t pid;              /*   0 */
-	uint64_t addr;             /*   8 */
-	uint32_t type;             /*  16 */
-	uint32_t len;              /*  20 */
-	uint32_t is_write_gp_regs; /*  24 */
-	uint32_t gp_reg_count;     /*  28 */
-	uint32_t gp_reg_indices[10];  /*  32 */
-	uint64_t gp_reg_values[10];   /*  72 */
-	uint32_t is_write_fp_regs; /* 152 */
-	uint32_t fp_reg_count;     /* 156 */
-	uint32_t fp_reg_indices[8];   /* 160 */
-	uint64_t fp_reg_values[8];    /* 192 */
-	uint32_t is_write_hw_addr; /* 256 */
-	uint64_t hw_addr;          /* 264 */
-	uint32_t alignment_mask;   /* 272 */
-	uint32_t reserved[21];     /* 276 */
-};
-
-struct wind_abi_hit_item {         /* 296 */
-	uint64_t task_id;          /*   0 */
-	uint64_t hit_addr;         /*   8 */
-	uint64_t hit_time;         /*  16 */
-	struct wind_abi_regs regs; /*  24 */
-};
-
-struct wind_abi_set_rot {          /* 68 */
-	float    rot[3];           /*  0 */
-	float    stack_rot[3];     /* 12 */
-	uint32_t stack_count;      /* 24 */
-	uint32_t stack_offset;     /* 28 */
-	uint64_t reserved[4];      /* 32 */
-};
-#pragma pack(pop)
-
 #define WIND_OP_BASE 0x574E0000
 #define WIND_HOOK_OPT        0x5744u
 #define WIND_CHAN_FD         0x5745u
@@ -249,21 +166,16 @@ enum OPERATIONS
 
 	OP_STATS = WIND_OP_BASE + 0x33,
 
-
-	/* 双页表断点（DPTDBG）：影子页 UXN/RO + arm64 模拟器重放 */
 	OP_PT_ADD               = WIND_OP_BASE + 0x90,
 	OP_PT_DEL               = WIND_OP_BASE + 0x91,
 	OP_PT_CLEAR             = WIND_OP_BASE + 0x92,
 	OP_PT_QUERY             = WIND_OP_BASE + 0x93,
 
-	/* ETMDBG：TRBE 硬件追踪，不改页表/调试寄存器 */
-
-	/* 影子页迁移 */
 	OP_GHOST_RESERVE        = WIND_OP_BASE + 0xB0,
 	OP_GHOST_WRITE          = WIND_OP_BASE + 0xB1,
 	OP_GHOST_INFO           = WIND_OP_BASE + 0xB2,
 	OP_GHOST_DESTROY        = WIND_OP_BASE + 0xB3,
-	/* 虚拟触控 */
+
 	OP_VINPUT_INIT          = WIND_OP_BASE + 0xB8,
 	OP_VINPUT_EVENT         = WIND_OP_BASE + 0xB9,
 	OP_VINPUT_ACTIVE        = WIND_OP_BASE + 0xBA,
@@ -456,128 +368,22 @@ typedef struct _WIND_MAP_STATS
 	uint64_t tr_misses;
 } WIND_MAP_STATS, *PWIND_MAP_STATS;
 
-#define CLONEBP_MAX_POINTS   32
-#define CLONEBP_RECORD_MAX   256
-#define CLONEBP_MAX_PAGES    64
-#define CLONEBP_PATCH_MAX    16
-#define CLONEBP_REG_MAX      8
-#define CLONEBP_FREG_MAX     8
-#define CLONEBP_BRK_IMM_BASE 0x1000
 
 #define FREG_WIDTH_S  0
 #define FREG_WIDTH_D  1
 #define FREG_WIDTH_Q  2
 
-#define CLONEBP_MODE_LOG     0
-#define CLONEBP_MODE_REWRITE 1
 
-#define CLONEBP_F_ONESHOT    0x1
-#define CLONEBP_F_KEEP_ORIG  0x2
-#define CLONEBP_F_NO_FLUSH   0x4
 
-enum CLONEBP_STAT_IDX
-{
-	CLONEBP_ST_IFAULT_IN = 0,
-	CLONEBP_ST_DFAULT_IN = 1,
-	CLONEBP_ST_BRK_HIT   = 2,
-	CLONEBP_ST_TLB_FLUSH = 3,
-	CLONEBP_ST_CLONE_OK  = 4,
-	CLONEBP_ST_CLONE_FAIL= 5,
-	CLONEBP_ST_MAX       = 6,
-};
 
-typedef struct _CLONEBP_POINT_CONFIG
-{
-	uint64_t addr;
-	uint32_t mode;
-	uint32_t reg_base;
-	uint32_t reg_mask;
-	uint32_t flags;
-	uint64_t reg_val[CLONEBP_REG_MAX];
-	uint32_t imm;
-	uint32_t patch_len;
-	uint8_t  patch[CLONEBP_PATCH_MAX];
-	uint32_t freg_base;
-	uint32_t freg_mask;
-	uint32_t freg_val[CLONEBP_FREG_MAX];
-	uint32_t freg_width;
-	uint64_t freg_val64[CLONEBP_FREG_MAX];
-	uint64_t freg_val64_hi[CLONEBP_FREG_MAX];
-	uint32_t fpcr_mask;
-	uint32_t fpcr_val;
-	uint64_t tpidrro_val;
-	uint64_t tpidrro_mask;
-} CLONEBP_POINT_CONFIG, *PCLONEBP_POINT_CONFIG;
 
-typedef struct _CLONEBP_SET_REQUEST
-{
-	uint32_t pid;
-	uint32_t point_count;
-	CLONEBP_POINT_CONFIG points[];
-} CLONEBP_SET_REQUEST, *PCLONEBP_SET_REQUEST;
 
-typedef struct _CLONEBP_RECORD
-{
-	uint64_t trigger_pc;
-	uint64_t hit_addr;
-	uint32_t hits;
-	uint32_t reserved;
-	uint64_t regs[33];
-} CLONEBP_RECORD, *PCLONEBP_RECORD;
 
-typedef struct _CLONEBP_SLOT_REQUEST
-{
-	uint32_t pid;
-	uint32_t slot;
-} CLONEBP_SLOT_REQUEST, *PCLONEBP_SLOT_REQUEST;
 
-typedef struct _CLONEBP_SET_RECORD_REQUEST
-{
-	uint32_t pid;
-	uint32_t point_index;
-	CLONEBP_POINT_CONFIG point;
-} CLONEBP_SET_RECORD_REQUEST, *PCLONEBP_SET_RECORD_REQUEST;
 
-typedef struct _CLONEBP_CONFIG
-{
-	uint32_t active_count;
-	uint32_t shadow_pages;
-	uint64_t faults_in_i;
-	uint64_t faults_in_d;
-	uint64_t brk_hits;
-	uint64_t tlb_flushes;
-	uint64_t clone_ok;
-	uint64_t clone_fail;
-	uint32_t reserved[2];
-} CLONEBP_CONFIG, *PCLONEBP_CONFIG;
 
-typedef struct _CLONEBP_RECORDS_REQUEST
-{
-	uint32_t point_index;
-	uint32_t start_index;
-	uint32_t capacity;
-	uint32_t reserved;
-	CLONEBP_RECORD *records;
-	uint32_t *count_out;
-} CLONEBP_RECORDS_REQUEST, *PCLONEBP_RECORDS_REQUEST;
 
-#define CLONEBP_TIMING_BALANCE  (1u << 0)
-#define CLONEBP_TIMING_JITTER   (1u << 1)
-#define CLONEBP_TIMING_TARGET_MAX 200000u
-#define CLONEBP_TIMING_BAILOUT_MIN 1u
-#define CLONEBP_TIMING_BAILOUT_MAX 4096u
 
-typedef struct _CLONEBP_TIMING_CONFIG
-{
-	uint32_t mode;
-	uint32_t target_ns;
-	uint32_t jitter_ns;
-	uint32_t bailout_max;
-	uint64_t cost_ns;
-	uint64_t pad_ns;
-	uint64_t evt_cnt;
-	uint32_t reserved[2];
-} CLONEBP_TIMING_CONFIG, *PCLONEBP_TIMING_CONFIG;
 
 #define ACE_F_MAPS     (1u << 0)
 #define ACE_F_MODS     (1u << 1)
@@ -706,10 +512,6 @@ static_assert(sizeof(SHAREMEM_REQUEST) == 40, "SHAREMEM_REQUEST 必须 40 字节
 class c_wind
 {
 public:
-
-
-
-
 	int ace_set(uint32_t tgid) { ACE_SET_REQUEST r; memset(&r,0,sizeof(r)); r.tgid=tgid; r.features=0xFFFFFFFFu; r.verbose=2; r.inte=2; return xfer(OP_ACE_SET,(uintptr_t)&r); }
 	int ace_verbose(int on) { ACE_SET_REQUEST r; memset(&r,0,sizeof(r)); r.tgid=0; r.features=0xFFFFFFFFu; r.verbose=on; r.inte=2; return xfer(OP_ACE_SET,(uintptr_t)&r); }
 	int ace_inte(int mode) { ACE_SET_REQUEST r; memset(&r,0,sizeof(r)); r.tgid=0; r.features=0xFFFFFFFFu; r.verbose=2; r.inte=mode; return xfer(OP_ACE_SET,(uintptr_t)&r); }
@@ -852,12 +654,6 @@ private:
 
 		pthread_mutex_lock(&mtx);
 		ret = xfer_locked(op, arg);
-		/*
-		 * 目标进程被 -9 / 崩溃后，内核会把会话就地拆掉并返回 ESRCH，
-		 * 未绑定时返回 ENOTCONN。旧客户端把 bound 当缓存，于是之后每次
-		 * 调用都撞同一个错误、永不重绑（表现为“驱动连不上了”）。
-		 * 这里遇到这两个错误码就自动重绑一次再重试。
-		 */
 		if (ret < 0 && (errno == ESRCH || errno == ENOTCONN) &&
 		    op != OP_BIND && op != OP_UNBIND && pid > 0) {
 			if (xfer_locked(OP_BIND, (uintptr_t)pid) == 0)
@@ -871,11 +667,6 @@ private:
 	bool    chan_key_ok = false;
 	uint32_t chan_seq = 1;
 
-	/*
-	 * 驱动侧授权校验已移除：通道密钥改为固定握手标签派生，
-	 * 与 wind.ko 的 chan_key_build() 保持一致。
-	 * token 形参保留只为接口兼容，不再参与密钥计算。
-	 */
 	void set_channel_token(const char *token)
 	{
 		static const char tag[] = "WIND-CHAN-V1";
@@ -985,7 +776,7 @@ public:
 		snap_.attach(this);
 
 		if (!try_hook())
-			printf("[ - ] prctl hook 探测失败, 请确认驱动已加载\n");
+			printf("[ - ] hook 探测失败, 请确认驱动已加载\n");
 	}
 
 	bool try_hook()
@@ -1363,25 +1154,6 @@ public:
 	}
 
 	/* ---- ETMDBG ---- */
-	struct etm_request {
-		int32_t  cpu;
-		uint32_t pad;
-		uint64_t start;
-		uint64_t stop;
-		uint64_t buf;
-		uint64_t cap;
-	};
-	struct etm_stat {
-		int32_t  active;
-		int32_t  cpu;
-		uint64_t start;
-		uint64_t stop;
-		uint64_t trace_size;
-		uint64_t last_write;
-		uint64_t last_pc;
-		int32_t  status;
-		int32_t  pad;
-	};
 
 
 	/* ---- 影子页迁移 ---- */
@@ -1751,14 +1523,6 @@ private:
 #ifdef WIND_ENABLE_LEGACY_GLOBAL_DRIVER
 static c_wind *driver = &c_wind::instance();
 
-static_assert(sizeof(CLONEBP_SET_REQUEST) == 8, "CLONEBP_SET_REQUEST 必须 8 字节");
-static_assert(sizeof(CLONEBP_POINT_CONFIG) == 312, "CLONEBP_POINT_CONFIG 必须 312 字节");
-static_assert(sizeof(CLONEBP_RECORD) == 288, "CLONEBP_RECORD 必须 288 字节");
-static_assert(sizeof(CLONEBP_SET_RECORD_REQUEST) == 320, "CLONEBP_SET_RECORD_REQUEST 必须 320 字节");
-static_assert(sizeof(CLONEBP_RECORDS_REQUEST) == 32, "CLONEBP_RECORDS_REQUEST 必须 32 字节");
-static_assert(sizeof(CLONEBP_CONFIG) == 64, "CLONEBP_CONFIG 必须 64 字节");
-static_assert(sizeof(CLONEBP_TIMING_CONFIG) == 48, "CLONEBP_TIMING_CONFIG 必须 48 字节");
-static_assert(sizeof(CLONEBP_SLOT_REQUEST) == 8, "CLONEBP_SLOT_REQUEST 必须 8 字节");
 
 #endif
 
