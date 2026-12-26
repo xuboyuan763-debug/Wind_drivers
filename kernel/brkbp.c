@@ -9,6 +9,7 @@
 #include <linux/ktime.h>
 #include <asm/ptrace.h>
 #include <asm/esr.h>
+#include <asm/sysreg.h>
 
 #include "brkbp.h"
 #include "resolve.h"
@@ -32,6 +33,13 @@ static u32 brk_insn(u32 imm)
 	return 0xD4200000u | ((imm & 0xffff) << 5);
 }
 
+/*
+ * 照原版 brk_rebind_code_page：
+ *   读用 flags=0；写用 flags=0x11（FOLL_FORCE|FOLL_WRITE）。
+ * 对文件映射的代码页写会触发 COW，得到该进程私有副本 —— 原页不变，
+ * 所以内核文本完整性与 EL2 的 stage-2 检查都看不到改动。
+ * 每次只动 4 字节，并且必须校验返回值等于 4。
+ */
 static int bp_write(struct task_struct *task, u64 va, const void *buf, int len)
 {
 	return access_process_vm(task, (unsigned long)va, (void *)buf, len,
@@ -92,6 +100,13 @@ int wind_brk_arm(pid_t tgid, u64 va, u32 imm)
 		wind_put_task(task);
 		mmput(mm);
 		return -EFAULT;
+	}
+	/* 已经是 BRK 就不再重复打（原版有同样的重复判定） */
+	if ((orig & 0xffe0001fu) == 0xd4200000u) {
+		mutex_unlock(&g_bp_lock);
+		wind_put_task(task);
+		mmput(mm);
+		return -EEXIST;
 	}
 	patch = brk_insn(imm);
 	r = bp_write(task, va, &patch, 4);
@@ -179,7 +194,12 @@ int wind_brk_count(void)
 
 static int brk_dispatch(struct pt_regs *regs)
 {
-	u64 esr = (u64)regs->regs[0];
+	/*
+	 * ESR 不能从 regs->regs[0] 取：那是 x0 的现场值。
+	 * arm64 的同步异常处理入口里 ESR 来自 ESR_EL1 系统寄存器，
+	 * 由 EL1 直接读（这正是原版 brk_break_handler 的做法）。
+	 */
+	u64 esr = read_sysreg(esr_el1);
 	unsigned long pc = regs->pc;
 	u32 imm;
 	pid_t tgid = current->tgid;
