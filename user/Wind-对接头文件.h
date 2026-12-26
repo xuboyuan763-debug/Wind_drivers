@@ -21,6 +21,90 @@
 #include <sys/syscall.h>
 
 
+
+/* ===== 通道数据结构（与 kernel/windabi.h 逐字节一致，偏移已核对） ===== */
+#pragma pack(push, 1)
+struct wind_abi_attach {           /* 16 */
+	uint32_t pid;               /*  0 */
+	uint64_t target_addr;       /*  8 */
+};
+
+struct wind_abi_status {           /* 72 */
+	uint8_t  active;           /*  0 */
+	uint8_t  armed;            /*  1 */
+	uint32_t pid;              /*  4 */
+	uint64_t vaddr;            /*  8 */
+	uint64_t target_addr;      /* 16 */
+	float    rot[3];           /* 24 */
+	float    stack_rot[3];     /* 36 */
+	uint32_t stack_count;      /* 48 */
+	uint32_t stack_offset;     /* 52 */
+	uint64_t hit_count;        /* 56 */
+	uint64_t captured_x0;      /* 64 */
+};
+
+struct wind_abi_copy_mem {         /* 32 */
+	uint32_t pid;              /*  0 */
+	uint64_t addr;             /*  8 */
+	uint64_t buffer;           /* 16 */
+	uint64_t size;             /* 24 */
+};
+
+struct wind_abi_module_base {      /* 32 */
+	uint32_t pid;              /*  0 */
+	char    *name;             /*  8 */
+	uint64_t base;             /* 16 */
+	uint32_t index;            /* 24 */
+};
+
+struct wind_abi_read_reg {         /* 24 */
+	uint32_t reg_idx;          /*  0 */
+	uint64_t value;            /*  8 */
+	uint64_t hit_count;        /* 16 */
+};
+
+struct wind_abi_regs {             /* 272 */
+	uint64_t regs[31];         /*  0 */
+	uint64_t sp;               /* 248 */
+	uint64_t pc;               /* 256 */
+	uint64_t pstate;           /* 264 */
+};
+
+struct wind_abi_brk_info {         /* 360 */
+	uint32_t pid;              /*   0 */
+	uint64_t addr;             /*   8 */
+	uint32_t type;             /*  16 */
+	uint32_t len;              /*  20 */
+	uint32_t is_write_gp_regs; /*  24 */
+	uint32_t gp_reg_count;     /*  28 */
+	uint32_t gp_reg_indices[10];  /*  32 */
+	uint64_t gp_reg_values[10];   /*  72 */
+	uint32_t is_write_fp_regs; /* 152 */
+	uint32_t fp_reg_count;     /* 156 */
+	uint32_t fp_reg_indices[8];   /* 160 */
+	uint64_t fp_reg_values[8];    /* 192 */
+	uint32_t is_write_hw_addr; /* 256 */
+	uint64_t hw_addr;          /* 264 */
+	uint32_t alignment_mask;   /* 272 */
+	uint32_t reserved[21];     /* 276 */
+};
+
+struct wind_abi_hit_item {         /* 296 */
+	uint64_t task_id;          /*   0 */
+	uint64_t hit_addr;         /*   8 */
+	uint64_t hit_time;         /*  16 */
+	struct wind_abi_regs regs; /*  24 */
+};
+
+struct wind_abi_set_rot {          /* 68 */
+	float    rot[3];           /*  0 */
+	float    stack_rot[3];     /* 12 */
+	uint32_t stack_count;      /* 24 */
+	uint32_t stack_offset;     /* 28 */
+	uint64_t reserved[4];      /* 32 */
+};
+#pragma pack(pop)
+
 #define WIND_OP_BASE 0x574E0000
 #define WIND_HOOK_OPT        0x5744u
 #define WIND_CHAN_FD         0x5745u

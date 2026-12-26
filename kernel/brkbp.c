@@ -7,6 +7,8 @@
 #include <linux/uaccess.h>
 #include <linux/ptrace.h>
 #include <linux/ktime.h>
+#include <linux/sched/signal.h>
+#include <linux/delay.h>
 #include <asm/ptrace.h>
 #include <asm/esr.h>
 #include <asm/sysreg.h>
@@ -101,6 +103,17 @@ int wind_brk_arm(pid_t tgid, u64 va, u32 imm)
 		mmput(mm);
 		return -EFAULT;
 	}
+	/*
+	 * 原版在改写前先等上下文静止：目标线程若正停在该页执行，
+	 * COW 改写会与取指竞争，出现半新半旧指令流。
+	 */
+	if (wind_brk_wait_quiescent(pid, va, 50)) {
+		mutex_unlock(&g_bp_lock);
+		wind_put_task(task);
+		mmput(mm);
+		return -EBUSY;
+	}
+
 	/* 已经是 BRK 就不再重复打（原版有同样的重复判定） */
 	if ((orig & 0xffe0001fu) == 0xd4200000u) {
 		mutex_unlock(&g_bp_lock);
@@ -276,4 +289,54 @@ int wind_brk_hits(struct wind_abi_hit_item *out, int max)
 	}
 	mutex_unlock(&g_bp_lock);
 	return n;
+}
+
+/*
+ * 对应原版 brk_wait_context_quiescent：
+ * 改写代码页之前，必须确认目标进程没有任何线程正停在该页上执行 ——
+ * 否则 access_process_vm 的 COW 与指令取指竞争，会取到半新半旧的指令。
+ * 做法：扫描该 tgid 的所有线程，取其在 mm 里的现场 PC；
+ * 落在目标页内就 msleep(1) 重试，超过 timeout_ms 放弃。
+ */
+static bool wind_thread_on_page(struct task_struct *t, unsigned long lo,
+				unsigned long hi)
+{
+	struct pt_regs *r;
+
+	if (!t || t->flags & PF_KTHREAD)
+		return false;
+	r = task_pt_regs(t);
+	if (!r)
+		return false;
+	return r->pc >= lo && r->pc < hi;
+}
+
+int wind_brk_wait_quiescent(pid_t tgid, u64 va, int timeout_ms)
+{
+	unsigned long lo = (unsigned long)va & PAGE_MASK;
+	unsigned long hi = lo + PAGE_SIZE;
+	int waited = 0;
+
+	for (;;) {
+		struct task_struct *p, *t;
+		bool busy = false;
+
+		rcu_read_lock();
+		for_each_process_thread(p, t) {
+			if (t->tgid != tgid)
+				continue;
+			if (wind_thread_on_page(t, lo, hi)) {
+				busy = true;
+				break;
+			}
+		}
+		rcu_read_unlock();
+
+		if (!busy)
+			return 0;
+		if (waited >= timeout_ms)
+			return -ETIMEDOUT;
+		msleep(1);
+		waited++;
+	}
 }
