@@ -102,15 +102,6 @@ MODULE_PARM_DESC(chan_install, "0=不安装任何 hook 1=安装通道(默认)");
  * 因此改为显式指定 hook_engine=4 才启用。
  */
 static int hook_engine = 3;
-
-/*
- * 新补丁路径（fixmap + 四步同步）默认关闭：
- * 尚未在真机验证，出问题会在 insmod 阶段表现为卡死重启。
- * 需要验证时显式 insmod windpatch=1。
- */
-static int windpatch_enable;
-module_param_named(windpatch, windpatch_enable, int, 0644);
-MODULE_PARM_DESC(windpatch, "1=用 fixmap 补丁路径 0=默认补丁路径(默认)");
 module_param(hook_engine, int, 0644);
 MODULE_PARM_DESC(hook_engine,
 	"3=改写 sys_call_table(默认,最彻底) 1=仅kretprobe 2=仅内联 0=表->内联->kprobe");
@@ -353,15 +344,11 @@ asm(
 static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
 {
 #ifdef WIND_USE_WINDPATCH
-	if (READ_ONCE(windpatch_enable)) {
-		int r = wind_text_patch(addr, buf, len);
-
-		if (r != -EOPNOTSUPP)
-			return r;
-		pr_warn_once("wind: windpatch 不可用(%d), 回退默认补丁\n", r);
-	}
-#endif
+	/* 照搬原版 hook_patch_text：fixmap 别名 + ic ialluis + tlbi vaale1is + kick */
+	return wind_text_patch(addr, buf, len);
+#else
 	return wind_patch_kernel_text(addr, buf, len);
+#endif
 }
 
 
@@ -414,9 +401,8 @@ static int table_install(void)
 	 * 不能走文本补丁（fixmap 别名）——原版也是两条独立路径。
 	 */
 #ifdef WIND_USE_WINDPATCH
+	/* 照搬原版 hook_patch_data：改页可写 + 直接 memcpy + tlbi vaae1is */
 	r = wind_data_patch(slot, &shim, sizeof(shim));
-	if (r == -EOPNOTSUPP)
-		r = wind_patch_kernel_text(slot, &shim, sizeof(shim));
 #else
 	r = wind_patch_kernel_text(slot, &shim, sizeof(shim));
 #endif

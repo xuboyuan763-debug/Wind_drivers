@@ -26,7 +26,7 @@ static DEFINE_MUTEX(g_wind_patch_lock);
 /*
  * __set_fixmap 在部分设备内核没有导出，直接调用会让 insmod 报
  * Unknown symbol。这里用 kallsyms 解析函数指针；取不到就让
- * wind_text_patch 返回 -EOPNOTSUPP，由调用方回退到 wind_patch_kernel_text。
+ * 解析不到就让 wind_text_patch 直接返回 -ENOENT（不提供自有回退）。
  */
 typedef void (*wind_set_fixmap_fn)(enum fixed_addresses, phys_addr_t, pgprot_t);
 static wind_set_fixmap_fn g_set_fixmap;
@@ -151,10 +151,9 @@ int wind_text_patch(unsigned long va, const void *buf, size_t len)
 	if (!va || !buf || !len)
 		return -EINVAL;
 	if (!g_set_fixmap) {
-		/* 内核没导出 __set_fixmap：不冒险，交调用方回退 */
 		wind_text_patch_init();
 		if (!g_set_fixmap)
-			return -EOPNOTSUPP;
+			return -ENOENT;
 	}
 
 	a.va = va;
@@ -230,7 +229,7 @@ int wind_data_patch(unsigned long va, const void *buf, size_t len)
 		return -EINVAL;
 	r = wind_resolve_setmem();
 	if (r)
-		return -EOPNOTSUPP;
+		return r;
 
 	page = va & PAGE_MASK;
 	npages = (int)(((va + len - 1) & PAGE_MASK) - page) / PAGE_SIZE + 1;

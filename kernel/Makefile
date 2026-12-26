@@ -20,8 +20,8 @@ wind-y := sym.o memory.o process.o entry.o hide.o kgsl.o paras.o ace.o windcfg.o
 WIND_FULL_EMU ?= 0
 
 # 从 lsnbm/Linux-android-arm64 移植的模块
-# RT 补丁层（分支实验，默认不带；make WIND_WINDPATCH=1 才编）
-WIND_WINDPATCH ?= 0
+# 原版补丁层：默认参与编译（windmem/windinsn/windcfi/windchan）
+WIND_WINDPATCH ?= 1
 ifeq ($(WIND_WINDPATCH),1)
 ccflags-y += -DWIND_USE_WINDPATCH
 wind-y += windmem.o windinsn.o windcfi.o windchan.o
