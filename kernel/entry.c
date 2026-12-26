@@ -471,6 +471,30 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return ks_api_udp_read((void __user *)arg);
 	case OP_UDP_STOP:
 		return ks_api_udp_stop();
+	case OP_BRK_ARM: {
+		struct wind_abi_brk_info *q = (struct wind_abi_brk_info *)arg;
+
+		if (!q)
+			return -EINVAL;
+		return wind_brk_arm(q->pid, q->addr, (u32)q->type);
+	}
+	case OP_BRK_DISARM: {
+		struct wind_abi_brk_info *q = (struct wind_abi_brk_info *)arg;
+
+		if (!q)
+			return -EINVAL;
+		return wind_brk_disarm(q->pid, q->addr);
+	}
+	case OP_BRK_HITS: {
+		struct wind_abi_brk_info *q = (struct wind_abi_brk_info *)arg;
+
+		if (!q || !q->addr)
+			return -EINVAL;
+		return wind_brk_hits((struct wind_abi_hit_item *)(uintptr_t)q->addr,
+				     (int)q->len);
+	}
+	case OP_BRK_CLEAR:
+		return wind_brk_clear_all();
 	case OP_PT_ADD: {
 		PT_REQUEST *r = (PT_REQUEST *)arg;
 

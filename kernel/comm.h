@@ -45,6 +45,12 @@ enum OPERATIONS
 	OP_UXN                  = WIND_OP_BASE + 0x7A,
 	OP_IPIBP                = WIND_OP_BASE + 0x80,
 	/* 双页表断点（DPTDBG）：UXN/RO 影子页 + arm64 模拟器重放 */
+	/* BRK 断点（我们自己的操作码，与 PT 0x90-0x93 不冲突） */
+	OP_BRK_ARM              = WIND_OP_BASE + 0x94,
+	OP_BRK_DISARM           = WIND_OP_BASE + 0x95,
+	OP_BRK_HITS             = WIND_OP_BASE + 0x96,
+	OP_BRK_CLEAR            = WIND_OP_BASE + 0x97,
+
 	OP_PT_ADD               = WIND_OP_BASE + 0x90,
 	OP_PT_DEL               = WIND_OP_BASE + 0x91,
 	OP_PT_CLEAR             = WIND_OP_BASE + 0x92,

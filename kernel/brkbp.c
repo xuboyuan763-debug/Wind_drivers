@@ -6,6 +6,7 @@
 #include <linux/mm.h>
 #include <linux/uaccess.h>
 #include <linux/ptrace.h>
+#include <linux/ktime.h>
 #include <asm/ptrace.h>
 #include <asm/esr.h>
 
@@ -13,6 +14,12 @@
 #include "resolve.h"
 #include "el0t.h"
 #include "vten.h"
+#include "windabi.h"
+
+#define BRK_HIT_RING 64
+
+static struct wind_abi_hit_item g_hits[BRK_HIT_RING];
+static u32 g_hit_head, g_hit_cnt;
 
 #define BRK_MAX_POINTS 32
 
@@ -187,6 +194,22 @@ static int brk_dispatch(struct pt_regs *regs)
 	for (i = 0; i < BRK_MAX_POINTS; i++) {
 		if (g_bp[i].used && g_bp[i].tgid == tgid &&
 		    g_bp[i].va == (u64)(pc & ~3UL) && g_bp[i].imm == imm) {
+			struct wind_abi_hit_item *it =
+				&g_hits[g_hit_head % BRK_HIT_RING];
+			int r;
+
+			memset(it, 0, sizeof(*it));
+			it->task_id = (u64)tgid;
+			it->hit_addr = (u64)(pc & ~3UL);
+			it->hit_time = ktime_get_ns();
+			for (r = 0; r < 31; r++)
+				it->regs.regs[r] = regs->regs[r];
+			it->regs.sp = regs->sp;
+			it->regs.pc = regs->pc;
+			it->regs.pstate = regs->pstate;
+			g_hit_head++;
+			if (g_hit_cnt < BRK_HIT_RING)
+				g_hit_cnt++;
 			regs->pc = pc + 4;
 			mutex_unlock(&g_bp_lock);
 			return 1;
@@ -217,4 +240,20 @@ void wind_brk_handler_exit(void)
 	wind_el0t_unregister("brkbp");
 	wind_el0vten_restore();
 	g_handler_on = 0;
+}
+
+int wind_brk_hits(struct wind_abi_hit_item *out, int max)
+{
+	int i, n = 0;
+
+	if (!out || max <= 0)
+		return -EINVAL;
+	mutex_lock(&g_bp_lock);
+	for (i = 0; i < g_hit_cnt && n < max; i++) {
+		u32 idx = (g_hit_head - g_hit_cnt + i) % BRK_HIT_RING;
+
+		out[n++] = g_hits[idx];
+	}
+	mutex_unlock(&g_bp_lock);
+	return n;
 }
