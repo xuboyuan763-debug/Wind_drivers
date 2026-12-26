@@ -271,6 +271,11 @@ enum OPERATIONS
 	OP_BRK_DISARM           = WIND_OP_BASE + 0x95,
 	OP_BRK_HITS             = WIND_OP_BASE + 0x96,
 	OP_BRK_CLEAR            = WIND_OP_BASE + 0x97,
+	/* 硬件断点（内核 hw_breakpoint 框架） */
+	OP_HWBP_INSTALL         = WIND_OP_BASE + 0x98,
+	OP_HWBP_ENABLE          = WIND_OP_BASE + 0x99,
+	OP_HWBP_DISABLE         = WIND_OP_BASE + 0x9A,
+	OP_HWBP_HITS            = WIND_OP_BASE + 0x9B,
 	/* ETMDBG：TRBE 硬件追踪，不改页表/调试寄存器 */
 	OP_ETM_START            = WIND_OP_BASE + 0xA0,
 	OP_ETM_STOP             = WIND_OP_BASE + 0xA1,

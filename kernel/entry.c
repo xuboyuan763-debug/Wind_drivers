@@ -493,6 +493,20 @@ static long dispatch_ioctl(unsigned int cmd, unsigned long arg)
 		return wind_brk_hits((struct wind_abi_hit_item *)(uintptr_t)q->addr,
 				     (int)q->len);
 	}
+	case OP_HWBP_INSTALL:
+		return wind_hw_bp_install((struct wind_abi_brk_info *)arg);
+	case OP_HWBP_ENABLE:
+		return wind_hw_bp_enable((struct wind_abi_brk_info *)arg);
+	case OP_HWBP_DISABLE:
+		return wind_hw_bp_disable((struct wind_abi_brk_info *)arg);
+	case OP_HWBP_HITS: {
+		struct wind_abi_brk_info *q = (struct wind_abi_brk_info *)arg;
+
+		if (!q || !q->addr)
+			return -EINVAL;
+		return wind_hw_bp_hits((struct wind_abi_hit_item *)(uintptr_t)q->addr,
+				       (int)q->len);
+	}
 	case OP_BRK_CLEAR:
 		return wind_brk_clear_all();
 	case OP_PT_ADD: {

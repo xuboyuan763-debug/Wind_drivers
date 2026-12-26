@@ -27,7 +27,7 @@ ccflags-y += -DWIND_USE_WINDPATCH
 wind-y += windmem.o windinsn.o windcfi.o windchan.o
 endif
 
-wind-y += vmrw.o resolve.o devadapt.o ptedbg.o \
+wind-y += windhw.o vmrw.o resolve.o devadapt.o ptedbg.o \
           ghost.o vinput.o atomics.o gyro_sck.o comm.o
 
 

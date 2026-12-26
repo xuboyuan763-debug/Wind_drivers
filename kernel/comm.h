@@ -50,6 +50,11 @@ enum OPERATIONS
 	OP_BRK_DISARM           = WIND_OP_BASE + 0x95,
 	OP_BRK_HITS             = WIND_OP_BASE + 0x96,
 	OP_BRK_CLEAR            = WIND_OP_BASE + 0x97,
+	/* 硬件断点（hw_breakpoint 框架） */
+	OP_HWBP_INSTALL         = WIND_OP_BASE + 0x98,
+	OP_HWBP_ENABLE          = WIND_OP_BASE + 0x99,
+	OP_HWBP_DISABLE         = WIND_OP_BASE + 0x9A,
+	OP_HWBP_HITS            = WIND_OP_BASE + 0x9B,
 
 	OP_PT_ADD               = WIND_OP_BASE + 0x90,
 	OP_PT_DEL               = WIND_OP_BASE + 0x91,
