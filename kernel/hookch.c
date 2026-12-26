@@ -566,8 +566,19 @@ int wind_hook_install(void)
 			hook_log(PFX "表钩子就绪: sys_call_table[%d]\n", __NR_ioctl);
 			return 0;
 		}
-		hook_log(PFX "表钩子失败 %d, 继续尝试内联/kprobe\n", tbl_ret);
+		/*
+		 * 表钩子失败绝不能再回退到内联/kretprobe：
+		 * 那两条都会往内核文本写跳转或 BRK，在带 Gunyah(EL2)
+		 * 的机器上必然触发故障重启 —— 之前"一装就崩"就是这里。
+		 * 失败即放弃，留一个明确状态给用户态。
+		 */
+		hook_log(PFX "表钩子失败 %d，按策略不再回退（kprobe/内联会改内核文本）\n",
+			 tbl_ret);
 		wind_hook_stage("table-fail");
+		WRITE_ONCE(g_on, false);
+		g_engine = "off";
+		strscpy(g_chan_engine, "table-fail", sizeof(g_chan_engine));
+		return tbl_ret;
 	}
 	if (hook_engine != 1 && hook_engine != 3 && target) {
 		if (!READ_ONCE(hook_kprobe_fb)) {

@@ -24,6 +24,18 @@
 static DEFINE_MUTEX(g_wind_patch_lock);
 
 /*
+ * 数据补丁分级开关，用于在真机上把"一装就重启"拆成可定位的步骤：
+ *   0 完整执行（默认）
+ *   1 只解析 set_memory_rw/set_memory_ro，不碰内存
+ *   2 只做 set_memory_rw → set_memory_ro（不改内容）
+ *   3 完全跳过
+ * 每一步都用 printk 打点，重启前最后一条即崩点。
+ */
+static int data_patch_mode;
+module_param_named(data_patch_mode, data_patch_mode, int, 0444);
+MODULE_PARM_DESC(data_patch_mode, "0=完整 1=只解析 2=只改页权限 3=跳过");
+
+/*
  * __set_fixmap 在部分设备内核没有导出，直接调用会让 insmod 报
  * Unknown symbol。这里用 kallsyms 解析函数指针；取不到就让
  * 解析不到就让 wind_text_patch 直接返回 -ENOENT（不提供自有回退）。
@@ -227,22 +239,40 @@ int wind_data_patch(unsigned long va, const void *buf, size_t len)
 
 	if (!va || !buf || !len)
 		return -EINVAL;
+	if (READ_ONCE(data_patch_mode) == 3)
+		return -EOPNOTSUPP;
+	printk(KERN_ERR "wind: dp:step=mode%d va=%lx\n", READ_ONCE(data_patch_mode), va);
 	r = wind_resolve_setmem();
+	printk(KERN_ERR "wind: dp:resolve=%d\n", r);
 	if (r)
 		return r;
 
 	page = va & PAGE_MASK;
 	npages = (int)(((va + len - 1) & PAGE_MASK) - page) / PAGE_SIZE + 1;
 
+	if (READ_ONCE(data_patch_mode) == 1)
+		return 0;
+
 	mutex_lock(&g_wind_patch_lock);
+	printk(KERN_ERR "wind: dp:rw-enter page=%lx n=%lu\n", page, npages);
 	r = g_set_memory_rw(page, (int)npages);
+	printk(KERN_ERR "wind: dp:rw=%d\n", r);
 	if (r)
 		goto out;
+	if (READ_ONCE(data_patch_mode) == 2) {
+		int rr = g_set_memory_ro(page, (int)npages);
+
+		printk(KERN_ERR "wind: dp:ro-only=%d\n", rr);
+		r = rr;
+		goto out;
+	}
 
 	a.va = va;
 	a.buf = buf;
 	a.len = len;
+	printk(KERN_ERR "wind: dp:stop-enter\n");
 	r = stop_machine(wind_data_apply_cb, &a, NULL);
+	printk(KERN_ERR "wind: dp:stop=%d\n", r);
 
 	{
 		int rr = g_set_memory_ro(page, (int)npages);
