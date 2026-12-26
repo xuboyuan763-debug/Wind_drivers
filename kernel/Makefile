@@ -115,8 +115,9 @@ KBUILD_CFLAGS := $(filter-out -mgeneral-regs-only,$(KBUILD_CFLAGS))
 ccflags-y += $(call cc-option,-mno-general-regs-only,)
 # 2) 禁止把 a*b+c 合成为 fma：arm64 的 fmaf 是库函数，内核没有导出。
 ccflags-y += $(call cc-option,-ffp-contract=off,)
-# 3) 模块自身不做 CFI 间接调用插桩：可消除 __cfi_slowpath 与
-#    __ubsan_handle_cfi_check_fail_abort 两个未定义符号。
-#    内核侧对 mod->init/cleanup 的 CFI 校验仍走 __cfi_jt_ 跳板，不受影响。
-ccflags-y += $(call cc-option,-fno-sanitize=cfi-icall,)
-ccflags-y += $(call cc-option,-fno-sanitize=cfi,)
+# 3) CFI 插桩保持开启。
+#    关闭它会连模块函数的 __cfi_<func> 类型哈希一起消失，
+#    内核通过 sys_call_table 间接调用我们的处理函数时
+#    __cfi_slowpath 找不到类型信息 → 直接 abort → 卡死重启。
+#    __cfi_slowpath / __ubsan_handle_cfi_check_fail_abort 这两个
+#    "未定义"由内核在运行时提供，属正常情况，保持开启。

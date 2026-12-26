@@ -1,4 +1,5 @@
 #include <linux/module.h>
+#include <linux/linkage.h>
 #include <linux/kernel.h>
 #include <linux/kprobes.h>
 #include <linux/percpu.h>
@@ -347,7 +348,12 @@ asm(
  * 表项处理函数：纯 C，不做任何汇编 literal 池重定位
  * （之前用 asm shim 会在模块重定位阶段报 overflow in relocation type 273）
  */
-long wind_table_c(const struct pt_regs *regs)
+/*
+ * 必须与 __arm64_sys_ioctl 的原型逐字一致（含 asmlinkage），
+ * 否则 CFI 的类型哈希不同，内核经 sys_call_table 间接调用时
+ * __cfi_slowpath 判定类型不符 → abort → 卡死重启。
+ */
+asmlinkage long wind_table_c(const struct pt_regs *regs)
 {
 	if (READ_ONCE(g_on) && chan_allowed(regs))
 		return chan_dispatch(regs);
