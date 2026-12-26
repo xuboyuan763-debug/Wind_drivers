@@ -171,3 +171,91 @@ bool wind_ng_mappings(void)
 {
 	return wind_check_ng() != 0;
 }
+
+/*
+ * 数据补丁路径（对应原版 hook_patch_data + set_rodata_memory_writable）。
+ *
+ * 原版反汇编确认：
+ *   set_rodata_memory_writable 通过 kallsyms 解析 set_memory_rw(addr, npages)
+ *   hook_patch_data 里是 mutex_lock + stop_machine + 直接 memcpy，
+ *   之后 dsb ishst / tlbi vaae1is / dsb ish / isb（数据向的 TLB 失效）。
+ * 也就是说 rodata（sys_call_table 这类）走的是"改页权限 + 直接写"，
+ * 不是文本用的 fixmap 路径。
+ */
+typedef int (*wind_setmem_fn)(unsigned long, int);
+
+static wind_setmem_fn g_set_memory_rw;
+static wind_setmem_fn g_set_memory_ro;
+
+static int wind_resolve_setmem(void)
+{
+	long v;
+
+	if (!g_set_memory_rw) {
+		v = wind_resolve_sym("set_memory_rw");
+		if (!v)
+			return -ENOENT;
+		g_set_memory_rw = (wind_setmem_fn)v;
+	}
+	if (!g_set_memory_ro) {
+		v = wind_resolve_sym("set_memory_ro");
+		if (!v)
+			return -ENOENT;
+		g_set_memory_ro = (wind_setmem_fn)v;
+	}
+	return 0;
+}
+
+struct wind_data_arg {
+	unsigned long va;
+	const void *buf;
+	size_t len;
+};
+
+static int wind_data_apply_cb(void *data)
+{
+	struct wind_data_arg *a = data;
+
+	memcpy((void *)a->va, a->buf, a->len);
+	return 0;
+}
+
+int wind_data_patch(unsigned long va, const void *buf, size_t len)
+{
+	struct wind_data_arg a;
+	unsigned long page, npages;
+	int r;
+
+	if (!va || !buf || !len)
+		return -EINVAL;
+	r = wind_resolve_setmem();
+	if (r)
+		return -EOPNOTSUPP;
+
+	page = va & PAGE_MASK;
+	npages = (int)(((va + len - 1) & PAGE_MASK) - page) / PAGE_SIZE + 1;
+
+	mutex_lock(&g_wind_patch_lock);
+	r = g_set_memory_rw(page, (int)npages);
+	if (r)
+		goto out;
+
+	a.va = va;
+	a.buf = buf;
+	a.len = len;
+	r = stop_machine(wind_data_apply_cb, &a, NULL);
+
+	{
+		int rr = g_set_memory_ro(page, (int)npages);
+
+		if (!r && rr)
+			r = rr;
+	}
+	if (!r)
+		wind_flush_kernel_code((void *)page, npages * PAGE_SIZE);
+	flush_tlb_kernel_range(page, page + npages * PAGE_SIZE);
+	kick_all_cpus_sync();
+out:
+	mutex_unlock(&g_wind_patch_lock);
+	return r;
+}

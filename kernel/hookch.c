@@ -409,8 +409,18 @@ static int table_install(void)
 	wind_table_orig = g_sct_orig;
 
 	wind_hook_stage("tbl-patch-enter");
+	/*
+	 * sys_call_table 在 rodata，必须走数据补丁路径（改页权限后直接写），
+	 * 不能走文本补丁（fixmap 别名）——原版也是两条独立路径。
+	 */
+#ifdef WIND_USE_WINDPATCH
+	r = wind_data_patch(slot, &shim, sizeof(shim));
+	if (r == -EOPNOTSUPP)
+		r = wind_patch_kernel_text(slot, &shim, sizeof(shim));
+#else
 	r = wind_patch_kernel_text(slot, &shim, sizeof(shim));
-	wind_hook_stage("tbl-patch-done");
+#endif
+	wind_hook_stage(r ? "tbl-patch-fail" : "tbl-patch-done");
 	if (r) {
 		hook_log(PFX "改写 sys_call_table 失败 %d\n", r);
 		return r;
