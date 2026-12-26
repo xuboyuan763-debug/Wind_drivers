@@ -96,6 +96,17 @@ int wind_brk_arm(pid_t tgid, u64 va, u32 imm)
 		return -ENOSPC;
 	}
 
+	/*
+	 * 原版在改写前先等上下文静止：目标线程若正停在该页执行，
+	 * COW 改写会与取指竞争，出现半新半旧指令流。
+	 */
+	if (wind_brk_wait_quiescent(tgid, va, 50)) {
+		mutex_unlock(&g_bp_lock);
+		wind_put_task(task);
+		mmput(mm);
+		return -EBUSY;
+	}
+
 	r = bp_read(task, va, &orig, 4);
 	if (r != 4) {
 		mutex_unlock(&g_bp_lock);
@@ -103,17 +114,6 @@ int wind_brk_arm(pid_t tgid, u64 va, u32 imm)
 		mmput(mm);
 		return -EFAULT;
 	}
-	/*
-	 * 原版在改写前先等上下文静止：目标线程若正停在该页执行，
-	 * COW 改写会与取指竞争，出现半新半旧指令流。
-	 */
-	if (wind_brk_wait_quiescent(pid, va, 50)) {
-		mutex_unlock(&g_bp_lock);
-		wind_put_task(task);
-		mmput(mm);
-		return -EBUSY;
-	}
-
 	/* 已经是 BRK 就不再重复打（原版有同样的重复判定） */
 	if ((orig & 0xffe0001fu) == 0xd4200000u) {
 		mutex_unlock(&g_bp_lock);

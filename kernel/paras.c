@@ -66,24 +66,6 @@ static void paras_store_result(u32 seq, long result)
 out:
 	spin_unlock_irqrestore(&g_paras_lock, flags);
 }
-static bool paras_take_result(u32 *seq, long *result)
-{
-	unsigned long flags;
-	bool ok = false;
-	int i;
-	spin_lock_irqsave(&g_paras_lock, flags);
-	for (i = 0; i < PARAS_SLOTS; i++) {
-		if (g_paras_slots[i].task == current) {
-			*seq = g_paras_slots[i].seq;
-			*result = g_paras_slots[i].result;
-			g_paras_slots[i].task = NULL;
-			ok = true;
-			break;
-		}
-	}
-	spin_unlock_irqrestore(&g_paras_lock, flags);
-	return ok;
-}
 void paras_forget_task(struct task_struct *t)
 {
 	unsigned long flags;

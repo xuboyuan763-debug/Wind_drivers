@@ -120,7 +120,6 @@ module_param(chan_strict, int, 0644);
 MODULE_PARM_DESC(chan_strict, "1=只接受带 MAC 的帧(推荐) 0=兼容直呼");
 
 static bool g_on;
-static bool g_inline;
 static const char *g_engine = "off";
 static atomic64_t g_hits = ATOMIC64_INIT(0);
 static atomic64_t g_reqs = ATOMIC64_INIT(0);
@@ -128,7 +127,6 @@ static atomic64_t g_bad = ATOMIC64_INIT(0);
 static u8  g_chan_key[32];
 static bool g_chan_key_ok;
 static unsigned long g_target;
-static unsigned long g_saved[4];
 
 /*
  * 通道 MAC 的密钥不再由授权串派生（驱动侧授权校验已移除）。
@@ -341,15 +339,6 @@ asm(
  * 之前这里自己 memcpy 后只刷 I-cache，漏了 TLB 与跨核同步，
  * 别的核会取到半新半旧的指令流 → 非法指令 → panic 重启。
  */
-static int forcerw_patch(unsigned long addr, const void *buf, size_t len)
-{
-#ifdef WIND_USE_WINDPATCH
-	/* 照搬原版 hook_patch_text：fixmap 别名 + ic ialluis + tlbi vaale1is + kick */
-	return wind_text_patch(addr, buf, len);
-#else
-	return wind_patch_kernel_text(addr, buf, len);
-#endif
-}
 
 
 
