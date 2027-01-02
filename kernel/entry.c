@@ -46,6 +46,8 @@ void wind_ar_stop(void) { }
 #endif
 #include <linux/rcupdate.h>
 bool g_wind_unloading;
+static bool g_wind_deactivated;
+static int wind_hot_deactivate(void);
 static struct driver_session *g_sess;
 
 extern int  wind_hide_reap(void);
@@ -599,16 +601,10 @@ static int __init driver_entry(void)
 printk(KERN_INFO "wind: init 完成 level=%d\n", init_level);
 	return 0;
 }
-static void __exit driver_unload(void)
+static void wind_teardown_all(void)
 {
-	
-
- 
-	WRITE_ONCE(g_wind_unloading, true);
-	synchronize_rcu();
-	printk("[+] wind: unload start\n");
 	wind_ar_stop();
-	wind_hook_remove();           
+	wind_hook_remove();
 	wind_ipi_exit();
 	printk("[+] wind: -hook\n");
 	printk("[+] wind: -chan\n");
@@ -633,6 +629,28 @@ static void __exit driver_unload(void)
 	}
 	wind_lic_exit();
 	wind_sym_exit();
+	WRITE_ONCE(g_wind_deactivated, true);
+}
+static int wind_hot_deactivate(void)
+{
+	if (READ_ONCE(g_wind_deactivated))
+		return 0;
+	WRITE_ONCE(g_wind_unloading, true);
+	synchronize_rcu();
+	printk("[+] wind: hot reload deactivate\n");
+	wind_teardown_all();
+	return 0;
+}
+static void __exit driver_unload(void)
+{
+	if (READ_ONCE(g_wind_deactivated)) {
+		printk("[+] wind: dormant module unloaded\n");
+		return;
+	}
+	WRITE_ONCE(g_wind_unloading, true);
+	synchronize_rcu();
+	printk("[+] wind: unload start\n");
+	wind_teardown_all();
 	printk("[+] wind: unload done\n");
 }
 

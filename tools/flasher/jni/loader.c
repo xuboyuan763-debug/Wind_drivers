@@ -345,6 +345,108 @@ static int find_modinfo(const unsigned char *buf, size_t len, struct modinfo_loc
 	return -1;
 }
 
+static char g_wind_modname[16];
+
+void wind_payload_set_modname(const char *name)
+{
+	if (!name)
+		name = "";
+	strncpy(g_wind_modname, name, sizeof(g_wind_modname) - 1);
+	g_wind_modname[sizeof(g_wind_modname) - 1] = 0;
+}
+
+static int find_elf_section(const unsigned char *buf, size_t len,
+			    const char *want, size_t *off_out, size_t *size_out)
+{
+	uint64_t shoff;
+	uint16_t shentsize, shnum, shstrndx;
+	size_t names;
+	uint64_t i;
+
+	if (!buf || !want || len < 64 || buf[0] != 0x7f ||
+	    buf[1] != 'E' || buf[2] != 'L' || buf[3] != 'F')
+		return -1;
+	memcpy(&shoff, buf + 0x28, 8);
+	memcpy(&shentsize, buf + 0x3A, 2);
+	memcpy(&shnum, buf + 0x3C, 2);
+	memcpy(&shstrndx, buf + 0x3E, 2);
+	if (shentsize < 64 || shnum == 0 || shstrndx >= shnum)
+		return -1;
+	if (shoff + (uint64_t)shentsize * shnum > len)
+		return -1;
+
+	{
+		size_t tab = (size_t)(shoff + (uint64_t)shentsize * shstrndx);
+
+		memcpy(&names, buf + tab + 0x18, 8);
+		if (names >= len)
+			return -1;
+	}
+	for (i = 0; i < shnum; i++) {
+		size_t sh = (size_t)(shoff + i * shentsize);
+		uint32_t nameoff;
+		uint64_t off, size;
+		const char *nm;
+
+		memcpy(&nameoff, buf + sh, 4);
+		memcpy(&off, buf + sh + 0x18, 8);
+		memcpy(&size, buf + sh + 0x20, 8);
+		if (names + nameoff >= len)
+			continue;
+		nm = (const char *)(buf + names + nameoff);
+		if (strcmp(nm, want) != 0)
+			continue;
+		if (off > len || off + size > len)
+			return -1;
+		*off_out = (size_t)off;
+		*size_out = (size_t)size;
+		return 0;
+	}
+	return -1;
+}
+
+static void patch_modname(unsigned char *buf, size_t len)
+{
+	struct modinfo_loc ml;
+	size_t toff, tsize;
+	size_t i, nlen = strlen(g_wind_modname);
+
+	if (!g_wind_modname[0] || nlen != 4 || !buf)
+		return;
+
+	/* Patch .modinfo name=wind in place; 4-char name keeps section layout intact. */
+	if (find_modinfo(buf, len, &ml) == 0) {
+		const unsigned char *sec = buf + ml.off;
+		size_t secsz = ml.size;
+		size_t pos = 0;
+
+		while (pos + 5 < secsz) {
+			if (memcmp(sec + pos, "name=", 5) == 0 &&
+			    (pos == 0 || sec[pos - 1] == 0) &&
+			    pos + 9 <= secsz &&
+			    memcmp(sec + pos + 5, "wind", 4) == 0 &&
+			    sec[pos + 9] == 0) {
+				memcpy(buf + ml.off + pos + 5, g_wind_modname, 4);
+				break;
+			}
+			pos++;
+		}
+	}
+
+	/* Patch struct module.name in .gnu.linkonce.this_module. */
+	if (find_elf_section(buf, len, ".gnu.linkonce.this_module",
+			     &toff, &tsize) == 0) {
+		unsigned char *sec = buf + toff;
+
+		for (i = 0; i + 5 <= tsize; i++) {
+			if (memcmp(sec + i, "wind", 4) == 0 && sec[i + 4] == 0) {
+				memcpy(sec + i, g_wind_modname, 4);
+				break;
+			}
+		}
+	}
+}
+
 static unsigned char *fix_vermagic(unsigned char *buf, size_t *lenp, const char *release)
 {
 	const char *tag = "vermagic=";
@@ -508,6 +610,7 @@ int wind_payload_load_mem(const char *params)
 	plain = fix_vermagic(plain, &plainlen, release);
 	if (!plain)
 		return WPE_BAD_SIZE;
+	patch_modname(plain, plainlen);
 	if (plainlen < 4 || plain[0] != 0x7f || plain[1] != 'E') {
 		free(plain);
 		return WPE_BAD_SIZE;
@@ -660,6 +763,7 @@ int wind_payload_extract(const char *dest)
 	plain = fix_vermagic(plain, &plainlen, release);
 	if (!plain)
 		return WPE_IO;
+	patch_modname(plain, plainlen);
 
 	fd = open(dest, O_WRONLY | O_CREAT | O_TRUNC, 0755);
 	if (fd < 0) {

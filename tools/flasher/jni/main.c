@@ -9,6 +9,8 @@
 #include <sys/wait.h>
 #include <sys/types.h>
 #include <time.h>
+#include <stdint.h>
+#include <sys/ioctl.h>
 #include <sys/syscall.h>
 
 #include "loader.h"
@@ -17,6 +19,8 @@
 #define CFG_PATH       "/data/local/tmp/wind.cfg"
 #define KO_DEFAULT     "/data/local/tmp/wind.ko"
 #define MOD_NAME       "wind"
+#define MODNAME_PATH   "/data/local/tmp/wind_modname"
+#define WIND_HOT_DEACTIVATE _IOWR(0x56u, 0x2f, uint64_t)
 
 #define K_RST "\033[0m"
 #define K_BLD "\033[1m"
@@ -38,7 +42,7 @@
 
 static void banner(void)
 {
-    fputs(K_MAG "<<<Welcome to Wind Ver.32.1 load Driver>>>" K_RST, stdout);
+    fputs(K_MAG "<<<Welcome to Wind Ver.42.0 load Driver>>>" K_RST, stdout);
 	fputs(K_CYA K_BLD
 	      "\n"
 	      "██╗    ██╗██╗███╗   ██╗██████╗ \n"
@@ -293,11 +297,83 @@ static void dump_dmesg(void)
 	run(argv);
 }
 
+static void read_saved_modname(char *out, size_t cap)
+{
+	FILE *f;
+	char buf[64];
+
+	snprintf(out, cap, "%s", MOD_NAME);
+	f = fopen(MODNAME_PATH, "r");
+	if (!f)
+		return;
+	if (fgets(buf, sizeof(buf), f)) {
+		size_t n = strlen(buf);
+		while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r' ||
+			     buf[n - 1] == ' ' || buf[n - 1] == '\t'))
+			buf[--n] = 0;
+		if (n > 0 && n < cap)
+			snprintf(out, cap, "%s", buf);
+	}
+	fclose(f);
+}
+
+static void save_modname(const char *name)
+{
+	FILE *f = fopen(MODNAME_PATH, "w");
+
+	if (!f)
+		return;
+	fprintf(f, "%s\n", name && name[0] ? name : MOD_NAME);
+	fclose(f);
+}
+
+static int channel_probe_fd(void)
+{
+	int fd = -1;
+	long r = syscall(142, 0x7a3b9c4du, 0x2f8e1d6bu, 0, &fd);
+	(void)r;
+	return fd >= 0 ? fd : -1;
+}
+
+static int hot_deactivate_old(void)
+{
+	int fd = channel_probe_fd();
+	long r;
+
+	if (fd < 0)
+		return -1;
+	r = ioctl(fd, WIND_HOT_DEACTIVATE, 0);
+	close(fd);
+	return (int)r;
+}
+
+static void make_hot_name(char *out, size_t cap, const char *cur)
+{
+	unsigned int seed = (unsigned int)time(NULL) ^ (unsigned int)getpid() ^
+			    (unsigned int)(uintptr_t)&seed;
+	unsigned int i;
+
+	for (i = 0; i < 4096; i++) {
+		char cand[8], path[64];
+
+		snprintf(cand, sizeof(cand), "w%03x", (seed + i) & 0xfff);
+		if (cur && !strcmp(cand, cur))
+			continue;
+		snprintf(path, sizeof(path), "/sys/module/%s", cand);
+		if (access(path, F_OK) == 0)
+			continue;
+		snprintf(out, cap, "%s", cand);
+		return;
+	}
+	snprintf(out, cap, "w%03x", (seed + 17) & 0xfff);
+}
+
 int main(int argc, char **argv)
 {
 	const char *ko = (argc > 1) ? argv[1] : KO_DEFAULT;
 	struct cfg c;
 	char line[64];
+	char use_modname[16] = "wind";
 	int used_last = 0;
 
 	banner();
@@ -429,14 +505,34 @@ int main(int argc, char **argv)
 
 do_load:
 	if (module_loaded()) {
-		k_warn("检测到 %s 已刷入过", MOD_NAME);
-		if (!ask_yn("要卸载后重装吗", 1)) {
-			k_info("保留现有模块, 本次不卸载也不重复加载");
+		char cur_name[16];
+		char choice[32];
+		int op = 1;
+
+		read_saved_modname(cur_name, sizeof(cur_name));
+		k_warn("检测到 Wind 已加载 (当前模块名: %s)", cur_name);
+		printf(TAG " " K_YEL "选择操作" K_RST " "
+		       K_DIM "[1-热重载(不卸载旧模块) / 2-卸载后重装 / 3-取消] 默认:1：" K_RST);
+		fflush(stdout);
+		if (read_line(choice, sizeof(choice)) == 0 && choice[0])
+			op = atoi(choice);
+		if (op == 3) {
+			k_info("已取消");
 			return 0;
 		}
+		if (op == 1) {
+			int dr = hot_deactivate_old();
 
-		{
-			char *rm[] = { "rmmod", MOD_NAME, NULL };
+			if (dr == 0) {
+				make_hot_name(use_modname, sizeof(use_modname), cur_name);
+				k_info("旧模块已停用，热加载新模块为 %s", use_modname);
+			} else {
+				k_warn("热重载停用失败 rc=%d，改为卸载后重装", dr);
+				op = 2;
+			}
+		}
+		if (op == 2) {
+			char *rm[] = { "rmmod", cur_name, NULL };
 			int i;
 
 			printf("\n");
@@ -450,20 +546,21 @@ do_load:
 				for (i = 0; i < 30 && module_loaded(); i++)
 					usleep(100000);
 				if (module_loaded()) {
-					k_err("%s 仍在内核里, 旧模块可能没卸干净", MOD_NAME);
+					k_err("%s 仍在内核里, 旧模块可能没卸干净", cur_name);
 					if (!ask_yn("仍然继续加载新模块", 0)) {
 						k_dim("已中止");
 						return 0;
 					}
 				}
 			}
+			snprintf(use_modname, sizeof(use_modname), "%s", MOD_NAME);
 		}
 	}
 
 	{
 		char a_ae[32], a_st[32], a_sc[32], a_sb[32], a_pr[32];
 		char a_dg[32], a_mg[32], a_lg[32], a_mog[32], a_sg[32];
-		char a_hp[32], a_ob[32];
+		char a_hp[32], a_ob[32], a_pm[64];
 		char a_tr[32], a_tc[32], a_tm[32], a_il[32];
 		char *ins[20];
 		int rc;
@@ -484,6 +581,8 @@ do_load:
 		snprintf(a_tc, sizeof(a_tc), "touch=%d",               c.touch ? 1 : 0);
 		snprintf(a_tm, sizeof(a_tm), "touch_mode=%d",          c.touch ? (c.touch_mode ? 1 : 0) : 0);
 		snprintf(a_il, sizeof(a_il), "init_level=3");
+		snprintf(a_pm, sizeof(a_pm), "protected_mods=%s",
+			 strcmp(use_modname, MOD_NAME) ? use_modname : "");
 
 		ins[0]  = "insmod";
 		ins[1]  = (char *)ko;
@@ -503,18 +602,26 @@ do_load:
 		ins[15] = a_sg;
 		ins[16] = a_hp;
 		ins[17] = a_ob;
-		ins[18] = NULL;
+		ins[18] = a_pm;
+		ins[19] = NULL;
 
 		 
 		rc = -1;
+		wind_payload_set_modname(strcmp(use_modname, MOD_NAME) ? use_modname : "");
+		if (wind_payload_cnt > 0 && strcmp(use_modname, MOD_NAME)) {
+			int er = wind_payload_extract(ko);
+
+			if (er != WPE_OK && er != WPE_NO_PAYLOAD)
+				k_dim("热重载改名载荷解出 rc=%d", er);
+		}
 		if (wind_payload_cnt > 0) {
 			char mp[768];
 			int mr;
 
 			snprintf(mp, sizeof(mp),
-				 "%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s",
+				 "%s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s %s",
 				 a_tr, a_tc, a_tm, a_il, a_ae, a_st, a_sc, a_sb,
-				 a_pr, a_dg, a_mg, a_lg, a_mog, a_sg, a_hp, a_ob);
+				 a_pr, a_dg, a_mg, a_lg, a_mog, a_sg, a_hp, a_ob, a_pm);
 			mr = wind_payload_load_mem(mp);
 			if (mr == WPE_OK) {
 				k_info("已通过 memfd 直接装载（未落盘）");
@@ -530,10 +637,14 @@ do_load:
 			dump_dmesg();
 			return rc;
 		}
+		save_modname(use_modname);
 	}
 
 	{
-		FILE *fp = fopen("/sys/module/wind/parameters/chan_stage", "r");
+		char spath[128];
+
+		snprintf(spath, sizeof(spath), "/sys/module/%s/parameters/chan_stage", use_modname);
+		FILE *fp = fopen(spath, "r");
 		if (fp) {
 			char st[64] = {0};
 

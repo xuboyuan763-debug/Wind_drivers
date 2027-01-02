@@ -3,6 +3,7 @@
 
 int wind_payload_extract(const char *dest);
 int wind_payload_load_mem(const char *params);
+void wind_payload_set_modname(const char *name);
 
  
 

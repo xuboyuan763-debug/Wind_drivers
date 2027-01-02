@@ -129,7 +129,8 @@ enum OPERATIONS
 	OP_IPI_STOP = WIND_IOCTL(0x2B),
 	OP_IPI_STATS = WIND_IOCTL(0x2C),
 	OP_IPI_READ = WIND_IOCTL(0x2D),
-	OP_IPI_WRITE = WIND_IOCTL(0x2E)
+	OP_IPI_WRITE = WIND_IOCTL(0x2E),
+	OP_HOT_DEACTIVATE = WIND_IOCTL(0x2F)
 };
 
 enum READ_MODE
@@ -697,6 +698,11 @@ public:
 	int module_state()
 	{
 		return (int)xfer(OP_MODULE_STATE, (uintptr_t)0);
+	}
+
+	int hot_deactivate()
+	{
+		return (int)xfer_impl(OP_HOT_DEACTIVATE, 0);
 	}
 
 	int diag_text(char *buf, size_t len)
