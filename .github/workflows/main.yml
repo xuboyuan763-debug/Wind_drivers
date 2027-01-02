@@ -969,13 +969,13 @@ jobs:
       - name: Gate on load-time hazards (PLT32 / unresolved symbols)
         run: |
           KM=kernel-src/drivers/wind/wind.ko
-          echo "== 检查 R_AARCH64_PLT32（加载器不支持，会导致 unsupported RELA relocation: 311）"
-          if readelf -rW "$KM" | grep -q "R_AARCH64_PLT32"; then
-            echo "::error::产物含 PLT32 重定位，insmod 必然失败"
-            readelf -rW "$KM" | awk '$3=="R_AARCH64_PLT32"{print $5}' | sort -u | head -20
+          echo "== 检查 GOT/PLT 重定位（加载器不支持）"
+          if readelf -rW "$KM" | grep -qE "R_AARCH64_(PLT32|ADR_GOT_PAGE|LD64_GOT_LO12_NC|LD64_GOTPAGE_LO15)"; then
+            echo "::error::产物含 GOT/PLT 重定位，insmod 必然报 unsupported RELA relocation"
+            readelf -rW "$KM" | awk '$3 ~ /^R_AARCH64_(PLT32|ADR_GOT_PAGE|LD64_GOT_LO12_NC|LD64_GOTPAGE_LO15)$/{print $3, $5}' | sort -u | head -30
             exit 1
           fi
-          echo "[OK] 无 PLT32"
+          echo "[OK] 无 PLT32/GOT"
 
           echo "== 检查未定义符号是否都在 Module.symvers 里"
           SYM=kernel-src/Module.symvers

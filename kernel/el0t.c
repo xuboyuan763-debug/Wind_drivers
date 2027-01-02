@@ -20,7 +20,7 @@ static bool g_el0t_inlined;
 static unsigned long g_el0t_addr;
 static u32 g_el0t_orig_insn;
 noinline int wind_el0t_core(struct pt_regs *uregs);
-extern void wind_el0t_tramp(void);
+extern void wind_el0t_tramp(void) __attribute__((visibility("hidden")));
 noinline __attribute__((no_sanitize("cfi"))) int wind_el0t_core(struct pt_regs *uregs)
 {
 	int i;
@@ -38,6 +38,7 @@ noinline __attribute__((no_sanitize("cfi"))) int wind_el0t_core(struct pt_regs *
 asm(
 	".pushsection .text\n"
 	".global wind_el0t_tramp\n"
+	".hidden wind_el0t_tramp\n"
 	".align 4\n"
 	"wind_el0t_tramp:\n"
 	"mov x19, x0\n"
